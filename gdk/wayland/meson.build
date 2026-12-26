@@ -54,6 +54,11 @@ gdk_wayland_deps = [
 #  - required: wayland_protocols version check
 proto_sources = [
   {
+    'name': 'arf-titlebar',
+    'stability': 'private',
+    'version': 1,
+  },
+  {
     'name': 'gtk-shell',
     'stability': 'private',
   },

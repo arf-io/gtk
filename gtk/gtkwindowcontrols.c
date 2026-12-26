@@ -31,6 +31,13 @@
 #include "gtkprivate.h"
 #include "gtktypebuiltins.h"
 #include "gtkwindowprivate.h"
+#include "gtkcssprovider.h"
+#include "deprecated/gtkstylecontext.h"
+#include "gtknative.h"
+#ifdef GDK_WINDOWING_WAYLAND
+#include "gdk/wayland/gdkwayland.h"
+#include "gdk/wayland/gdktitlebarroom-private.h"
+#endif
 
 #ifdef GDK_WINDOWING_MACOS
 #include "gtkwindowbuttonsquartzprivate.h"
@@ -98,6 +105,7 @@ struct _GtkWindowControls {
   GtkWidget parent_instance;
 
   GtkPackType side;
+  gboolean room;
   char *decoration_layout;
 
   gboolean use_native_controls;
@@ -214,6 +222,8 @@ update_window_icon (GtkWindow *window,
   return FALSE;
 }
 
+static void update_window_buttons (GtkWindowControls *self);
+
 static void
 set_empty (GtkWindowControls *self,
            gboolean           empty)
@@ -245,6 +255,226 @@ clear_controls (GtkWindowControls *self)
       child = next;
     }
 }
+
+#ifdef GDK_WINDOWING_WAYLAND
+
+/* The shell's shared row (arf_titlebar_v1). While it draws the window buttons
+ * over the ends of this window's top bar, the controls are the empty room.
+ */
+
+static GdkSurface *
+window_surface (GtkWindowControls *self)
+{
+  GtkRoot *root = gtk_widget_get_root (GTK_WIDGET (self));
+  GdkSurface *surface;
+
+  if (!root || !GTK_IS_WINDOW (root))
+    return NULL;
+
+  surface = gtk_native_get_surface (GTK_NATIVE (root));
+
+  return surface && GDK_IS_WAYLAND_TOPLEVEL (surface) ? surface : NULL;
+}
+
+/* Where these controls sit. A dialog's are its own, not the window's. */
+static GdkTitlebarPart
+titlebar_part (GtkWindowControls *self)
+{
+  GtkWidget *widget;
+  gboolean sidebar = FALSE;
+
+  for (widget = gtk_widget_get_parent (GTK_WIDGET (self)); widget; widget = gtk_widget_get_parent (widget))
+    {
+      const char *type = G_OBJECT_TYPE_NAME (widget);
+
+      if (g_str_equal (type, "AdwDialog") || g_str_equal (type, "AdwFloatingSheet") ||
+          g_str_equal (type, "AdwBottomSheet"))
+        {
+          if (gtk_widget_has_css_class (widget, "dialog") || g_str_equal (type, "AdwDialog"))
+            return GDK_TITLEBAR_PART_NONE;
+        }
+
+      sidebar |= gtk_widget_has_css_class (widget, "sidebar-pane");
+    }
+
+  if (self->side == GTK_PACK_END)
+    return GDK_TITLEBAR_PART_END;
+
+  return sidebar ? GDK_TITLEBAR_PART_SIDEBAR : GDK_TITLEBAR_PART_START;
+}
+
+static void
+load_room_style (GdkDisplay *display,
+                 guint       height)
+{
+  static GQuark quark;
+  GtkCssProvider *provider;
+  char *css;
+
+  if (!quark)
+    quark = g_quark_from_static_string ("gtk-titlebar-room-style");
+
+  provider = g_object_get_qdata (G_OBJECT (display), quark);
+  if (!provider)
+    {
+      provider = gtk_css_provider_new ();
+      gtk_style_context_add_provider_for_display (display, GTK_STYLE_PROVIDER (provider),
+                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+      g_object_set_qdata_full (G_OBJECT (display), quark, provider, g_object_unref);
+    }
+
+#define W "window.titlebar-room"
+#define HB W " headerbar:not(.default-decoration)"
+  css = g_strdup_printf (
+    /* One header height, equal to the row, and the row shows through it. */
+    HB " { min-height: %1$upx; background: transparent; box-shadow: none; }\n"
+    HB " > windowhandle > box, " W " toolbarview > .top-bar headerbar > windowhandle > box,\n"
+    W " toolbarview > .top-bar .collapse-spacing { padding-top: 0; padding-bottom: 0; }\n"
+    HB " button, " HB " entry { min-height: 24px; margin-top: 0; margin-bottom: 0; padding-top: 2px; padding-bottom: 2px; }\n"
+    /* A tab bar that is the header. */
+    W " tabbar tabbox { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }\n"
+    W " tabbar tab { min-height: 20px; padding-top: 2px; padding-bottom: 2px; }\n"
+    W " tabbar .start-action, " W " tabbar .end-action { padding-top: 2px; padding-bottom: 2px; }\n"
+    W " tabbar .start-action button, " W " tabbar .end-action button\n"
+    "  { min-height: 24px; margin-top: 0; margin-bottom: 0; padding-top: 2px; padding-bottom: 2px; }\n"
+    /* A sidebar is narrower than the row's left end: its bar goes below it. */
+    W " .sidebar-pane headerbar:not(.default-decoration) { padding-top: %1$upx; }\n"
+    W ".background { background-color: transparent; background-image: linear-gradient(to bottom,\n"
+    "  color-mix(in srgb, var(--window-bg-color, @theme_bg_color) 68%%, transparent) %1$upx,\n"
+    "  var(--window-bg-color, @theme_bg_color) %1$upx); }\n"
+    W " .sidebar-pane { background-color: transparent; background-image: linear-gradient(to bottom,\n"
+    "  color-mix(in srgb, var(--sidebar-bg-color, @theme_bg_color) 68%%, transparent) %1$upx,\n"
+    "  var(--sidebar-bg-color, @theme_bg_color) %1$upx); }\n",
+    height);
+#undef HB
+#undef W
+
+  gtk_css_provider_load_from_string (provider, css);
+  g_free (css);
+}
+
+/* A sidebar narrower than the row's left end would leave the header beside it
+ * under the row: it is never narrower than that end while room is kept.
+ */
+static void
+widen_sidebar (GtkWindowControls *self,
+               int                width)
+{
+  GtkWidget *pane = GTK_WIDGET (self);
+
+  while (pane && !gtk_widget_has_css_class (pane, "sidebar-pane"))
+    pane = gtk_widget_get_parent (pane);
+
+  if (!pane || (width < 0 && !g_object_get_data (G_OBJECT (pane), "titlebar-room")))
+    return;
+
+  g_object_set_data (G_OBJECT (pane), "titlebar-room", width < 0 ? NULL : pane);
+  gtk_widget_set_size_request (pane, width, -1);
+}
+
+/* The room to keep here, or FALSE to show the buttons as ever. */
+static gboolean
+titlebar_room (GtkWindowControls *self,
+               int               *width)
+{
+  GdkSurface *surface = window_surface (self);
+  GdkTitlebarPart part;
+  guint left, right, height;
+  gboolean kept;
+  GtkWidget *root;
+
+  if (!surface ||
+      !gdk_wayland_toplevel_get_titlebar_room (GDK_TOPLEVEL (surface), &left, &right, &height, &kept))
+    kept = FALSE;
+
+  root = GTK_WIDGET (gtk_widget_get_root (GTK_WIDGET (self)));
+  part = titlebar_part (self);
+
+  if (part == GDK_TITLEBAR_PART_NONE)
+    return FALSE;
+
+  if (part == GDK_TITLEBAR_PART_SIDEBAR)
+    widen_sidebar (self, kept && left > 0 ? (int) left : -1);
+
+  if (!kept)
+    {
+      gtk_widget_remove_css_class (root, "titlebar-room");
+      return FALSE;
+    }
+
+  load_room_style (gtk_widget_get_display (root), height);
+  gtk_widget_add_css_class (root, "titlebar-room");
+
+  if (part == GDK_TITLEBAR_PART_SIDEBAR)
+    *width = 0;
+  else
+    *width = part == GDK_TITLEBAR_PART_START ? left : right;
+
+  return TRUE;
+}
+
+/* Say where these controls are while they are on screen. */
+static void
+report_titlebar_part (GtkWindowControls *self,
+                      gboolean           shown)
+{
+  GdkSurface *surface = window_surface (self);
+
+  if (surface)
+    gdk_wayland_toplevel_set_titlebar_part (GDK_TOPLEVEL (surface), self,
+                                            shown ? titlebar_part (self) : GDK_TITLEBAR_PART_NONE);
+}
+
+/* TRUE while room was asked for: empty controls must then still be on
+ * screen, to be counted.
+ */
+static gboolean
+titlebar_room_offered (GtkWindowControls *self)
+{
+  GdkSurface *surface = window_surface (self);
+  guint left, right, height;
+  gboolean kept;
+
+  return surface &&
+         gdk_wayland_toplevel_get_titlebar_room (GDK_TOPLEVEL (surface), &left, &right, &height, &kept);
+}
+
+static void
+watch_titlebar_room (GtkWindowControls *self)
+{
+  GdkSurface *surface = window_surface (self);
+
+  if (surface)
+    g_signal_connect_swapped (surface, "titlebar-room-changed",
+                              G_CALLBACK (update_window_buttons), self);
+}
+
+static void
+unwatch_titlebar_room (GtkWindowControls *self)
+{
+  GdkSurface *surface = window_surface (self);
+
+  if (!surface)
+    return;
+
+  report_titlebar_part (self, FALSE);
+  g_signal_handlers_disconnect_by_func (surface, update_window_buttons, self);
+}
+
+static void
+gtk_window_controls_map (GtkWidget *widget)
+{
+  GTK_WIDGET_CLASS (gtk_window_controls_parent_class)->map (widget);
+  report_titlebar_part (GTK_WINDOW_CONTROLS (widget), TRUE);
+}
+
+static void
+gtk_window_controls_unmap (GtkWidget *widget)
+{
+  report_titlebar_part (GTK_WINDOW_CONTROLS (widget), FALSE);
+  GTK_WIDGET_CLASS (gtk_window_controls_parent_class)->unmap (widget);
+}
+#endif
 
 static void
 update_window_buttons (GtkWindowControls *self)
@@ -300,6 +530,26 @@ update_window_buttons (GtkWindowControls *self)
 #endif
 
   clear_controls (self);
+
+#ifdef GDK_WINDOWING_WAYLAND
+  {
+    int width;
+
+    if (titlebar_room (self, &width))
+      {
+        self->room = TRUE;
+        gtk_widget_set_size_request (widget, width, -1);
+        set_empty (self, FALSE);
+        return;
+      }
+
+    if (self->room)
+      {
+        self->room = FALSE;
+        gtk_widget_set_size_request (widget, -1, -1);
+      }
+  }
+#endif
 
   window = GTK_WINDOW (root);
   is_sovereign_window = !gtk_window_get_modal (window) &&
@@ -423,6 +673,10 @@ update_window_buttons (GtkWindowControls *self)
   g_free (layout);
   g_strfreev (tokens);
 
+#ifdef GDK_WINDOWING_WAYLAND
+  empty &= !titlebar_room_offered (self);
+#endif
+
   set_empty (self, empty);
 }
 
@@ -458,6 +712,16 @@ gtk_window_controls_root (GtkWidget *widget)
     g_signal_connect_swapped (root, "notify",
                               G_CALLBACK (window_notify_cb), widget);
 
+#ifdef GDK_WINDOWING_WAYLAND
+  if (GTK_IS_WINDOW (root))
+    {
+      g_signal_connect_swapped (root, "realize", G_CALLBACK (watch_titlebar_room), widget);
+      g_signal_connect_swapped (root, "unrealize", G_CALLBACK (unwatch_titlebar_room), widget);
+      if (gtk_widget_get_realized (root))
+        watch_titlebar_room (GTK_WINDOW_CONTROLS (widget));
+    }
+#endif
+
   update_window_buttons (GTK_WINDOW_CONTROLS (widget));
 }
 
@@ -469,6 +733,11 @@ gtk_window_controls_unroot (GtkWidget *widget)
   settings = gtk_widget_get_settings (widget);
 
   g_signal_handlers_disconnect_by_func (settings, update_window_buttons, widget);
+#ifdef GDK_WINDOWING_WAYLAND
+  unwatch_titlebar_room (GTK_WINDOW_CONTROLS (widget));
+  g_signal_handlers_disconnect_by_func (gtk_widget_get_root (widget), watch_titlebar_room, widget);
+  g_signal_handlers_disconnect_by_func (gtk_widget_get_root (widget), unwatch_titlebar_room, widget);
+#endif
   g_signal_handlers_disconnect_by_func (gtk_widget_get_root (widget), window_notify_cb, widget);
 
   GTK_WIDGET_CLASS (gtk_window_controls_parent_class)->unroot (widget);
@@ -566,6 +835,10 @@ gtk_window_controls_class_init (GtkWindowControlsClass *klass)
   object_class->set_property = gtk_window_controls_set_property;
 
   widget_class->root = gtk_window_controls_root;
+#ifdef GDK_WINDOWING_WAYLAND
+  widget_class->map = gtk_window_controls_map;
+  widget_class->unmap = gtk_window_controls_unmap;
+#endif
   widget_class->unroot = gtk_window_controls_unroot;
 
   /**

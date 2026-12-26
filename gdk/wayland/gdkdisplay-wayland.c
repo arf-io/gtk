@@ -580,6 +580,12 @@ gdk_registry_handle_global (void               *data,
                           MIN (version, GTK_SHELL1_VERSION));
       gtk_shell1_add_listener (display_wayland->gtk_shell, &gdk_display_gtk_shell_listener, display_wayland);
     }
+  else if (match_global (display_wayland, interface, version, arf_titlebar_manager_v1_interface.name, 0))
+    {
+      display_wayland->arf_titlebar_manager =
+        wl_registry_bind (display_wayland->wl_registry, id,
+                          &arf_titlebar_manager_v1_interface, 1);
+    }
   else if (match_global (display_wayland, interface, version, wl_output_interface.name, OUTPUT_MIN_VERSION))
     {
       output =
