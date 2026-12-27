@@ -17,6 +17,7 @@ gtk_cargs = [
 # introspected
 gtk_private_sources = files([
   'fnmatch.c',
+  'gtkarchmacaccent.c',
   'gdktextureutils.c',
   'gsettings-mapping.c',
   'gtkaccessibleattributeset.c',
