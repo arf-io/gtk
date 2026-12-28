@@ -1,0 +1,16 @@
+[fork]
+name = "gtk"
+[upstream]
+url = "https://gitlab.gnome.org/GNOME/gtk.git"
+tags = '^4\.\d+\.\d+$'
+series = '^(\d+\.\d+)\.'
+[lines]
+main = "main"
+next = "next"
+[identity]
+name = "Damien Heiser"
+email = "dc@arf.io"
+[owned]
+paths = ["ARF-README.md", "arf/", ".github/README.md", ".github/workflows/arf-*.yml"]
+[release.first_build]
+"4.24.2" = 3
