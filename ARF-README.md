@@ -1,0 +1,184 @@
+# GTK 4, the Arf! Arch! fork
+
+## What this fork is and is not
+
+This is [GNOME's GTK](https://gitlab.gnome.org/GNOME/gtk), version 4, with a small series of patches
+for Arf! Arch!, a distribution of Arch Linux for Intel Macs. It is not part of GNOME and GNOME does
+not support it. Report problems with it in [this fork's issues](https://github.com/arf-io/gtk/issues),
+not to GNOME.
+
+## Original intent
+
+GTK is the toolkit that many GNOME programs are built with: it draws their windows, buttons and
+header bars. The distribution patches it for two things that only the toolkit can do inside a running
+program. In the text below, "the shell" is GNOME Shell, including the distribution's extensions that
+run inside it, and "the shell's bar" is its top bar.
+
+**Room in a window's title bar for the shell's bar.** On a small screen, the top bar and a window's
+header bar (its title bar with buttons and tabs) take two rows. The idea of the *shared row*: the
+program keeps drawing its own header at the very top of the screen, and the shell's bar sits in room
+that the header leaves free at its ends: the program's name and menus at the left end, readings and
+status at the right. Geometry goes from the shell to the toolkit; no widgets move. It is opt-in: a
+window whose program does not answer stays below the top bar, so no control of a program is covered.
+
+**A turning highlight.** Parts of the distribution's look slowly turn through the colour wheel. The
+*highlight* (also called the accent colour: the colour of selected text, switches and suggested
+buttons) is one of them. The idea: every program computes the hue from one clock that the whole
+desktop shares, so that all of them change at the same instants without telling each other.
+
+The goal for both is to cost nothing where they are not used. Without the shell's side, or without the
+distribution's settings, a program looks and behaves as with upstream's GTK. No public symbol or
+header of GTK changes, so programs built against upstream's GTK 4 run on this one unchanged.
+
+## The modifications
+
+Two patches, listed in the order in which they are applied. The *series* is these patches as commits
+on top of an upstream tag. Neither patch adds a test to this fork.
+
+### The shared row
+
+**1. `windowcontrols: Keep the room the compositor asks for`**
+
+A private Wayland protocol, `arf_titlebar_v1`, tells a window how much to keep free at each end of
+its header (`room`: left, right, height), and the window answers (`set_state`): not keeping it,
+keeping it, or keeping it beside a sidebar. The *compositor* is the program that puts windows on the
+screen, here the distribution's mutter fork.
+
+The room is kept by `GtkWindowControls`, the widget that holds a header's window buttons: while room
+is kept, it is an empty space of the asked width and draws no buttons of its own. libadwaita's header
+bars use this widget, so libadwaita (GNOME's library of widgets and styles on top of GTK 4) needs no
+patch.
+
+Room is kept only when there are controls to keep it with at both ends of the header, so that neither
+end is covered; the controls inside an `AdwDialog` (a libadwaita dialog) do not count. While room is
+kept, the window has the style class `titlebar-room`, and a style sheet for that class alone gives
+the header the row's height and makes the window's background partly see-through under the row. A
+sidebar is made at least as wide as the left end, and its own header bar goes below the row. Without
+the protocol, or with no room asked, nothing changes.
+
+- Adds: the protocol (`gdk/wayland/protocol/arf-titlebar-v1.xml`, version 1) and private functions
+  between GDK and GTK. No public symbol.
+- Areas: `gdk/wayland/gdktoplevel-wayland.c`, `gdktitlebarroom-private.h`,
+  `gdkdisplay-wayland.c` and `.h`, `gdk/wayland/meson.build`, `gtk/gtkwindowcontrols.c`.
+- No test in this fork. The distribution's test suite has a trial in a headless shell, with a built
+  mutter fork and this fork, which checks that the room set by the shell is the room GTK is told and
+  that nothing of a program is covered. It also reads the style sheet out of this patch's source and
+  measures that a header sharing the row keeps the row's height.
+
+### The turning highlight
+
+**2. `window: Turn the accent colour with org.arch-mac.look`**
+
+A *schema* is the declaration of a group of settings. When the setting `accent-mode` of the schema
+`org.arch-mac.look` is `look`, GTK adds one *style provider* (a source of CSS rules) for the display.
+Its *priority* decides which source wins: themes are lowest, then settings, then a program's own CSS
+(application priority), then the person's `gtk.css`. The provider sits at settings priority and
+defines `accent_bg_color`, `accent_fg_color`,
+`accent_color`, `--accent-bg-color` and `--accent-color`, the names libadwaita uses. It beats the
+themes and libadwaita; a program's own CSS and the person's `gtk.css` beat it. GTK's default theme
+has its blue built in, so the built-in widgets of a program without libadwaita keep it.
+
+This code runs in every GTK program, so the schema and every key are looked for before use. There is
+one timer per display, and none without a window that is mapped (on screen) and not suspended, or
+while the screen is locked or blanked (as told by `org.gnome.ScreenSaver`). A step is at least 2
+seconds, and at least 8 seconds on battery when `accent-on-battery` is `slow`. The colour is set once
+and held, with no timer, when power saver is on, animations are off, reduced motion is asked for, the
+settings freeze it on battery, or the hue does not move. A step restyles the windows once and starts
+no CSS transition; transitions already running go on. `ARCH_MAC_NO_ACCENT=1` switches it off for one
+program, and `G_MESSAGES_DEBUG=arch-mac-accent` makes it tell what it does.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkarchmacaccent.c` and `gtkarchmacaccentprivate.h`, `gtk/gtkwindow.c`,
+  `gtk/gtkcssanimatedstyle.c`, `gtk/meson.build`.
+- Building it needs the header `arch_mac_look_clock.h`. The fork carries a copy for its own build job
+  at `arf/ci/include/arch_mac_look_clock.h` (added in a following commit, before the first release);
+  the distribution's file stays the truth, and a test there keeps the two equal.
+- No test in this fork. The distribution's test suite runs the built library under a headless Wayland
+  compositor: the colour follows the clock, two programs change together, a step starts no
+  transition, and with the mode off the pixels are those of the unpatched library.
+
+## How this fork relates to the others
+
+- The distribution's **mutter fork**
+  ([arf-io/mutter](https://github.com/arf-io/mutter)) implements the compositor side of
+  `arf_titlebar_v1` and lets a window reach up under the top bar. Both forks carry the protocol, and
+  the copies must stay identical: here it is `gdk/wayland/protocol/arf-titlebar-v1.xml`, there
+  `src/wayland/protocol/arf-titlebar-v1.xml`.
+- The shell side, which sets how much room each window keeps and draws the bar, is a shell extension
+  of the distribution.
+- The distribution's **gnome-shell fork**
+  ([arf-io/gnome-shell](https://github.com/arf-io/gnome-shell)) lets the shell take the highlight
+  colour from a caller; the caller reads the same clock.
+- The distribution's **`arch-mac-look` package** provides the settings schema `org.arch-mac.look` and
+  the clock, the header `arch_mac_look_clock.h`. A build needs that header's directory on the
+  compiler's include path (the package installs it in `/usr/share/arch-mac-look`).
+
+In packages, the package version is the upstream version and the package release is the fork's build
+number. The package also has an epoch, 1, as Arch's gtk4 package does; tags do not carry it.
+
+## Lines, releases and tags
+
+The fork has two *lines* (long-lived branches):
+
+- `main` is what Arf! Arch! ships.
+- `next` is for future releases.
+
+A tag belongs to `main` when it is of the same series (the same major and minor number, 4.24) as the
+release that `main` ships; every other newer tag belongs to `next` (4.25.x, 4.26.0).
+
+Upstream's stable series have an even minor number (4.24) and its development series an odd one
+(4.25). Moving `main` to a new series is one deliberate step.
+
+A *release* of the fork is a tag `<upstream tag>-arf-<build>`, for example `4.24.2-arf-3`, that a
+line's history bears out: its commit is on the line's first-parent chain and has two parents: first
+the line's previous head, second the upstream tag with the patch commits replayed on it (the
+series). Its content is upstream's tag, plus the patches, plus the fork's own files. A line
+therefore only moves forward (fast-forward) and is never force-pushed. A tag of that form that the
+history does not bear out is a *stray* and releases nothing (the program's model says how it tells).
+
+The first build number for 4.24.2 is 3, because the distribution's GTK 4 package was at version
+`1:4.24.2-2` when the fork began to number releases, and the build number becomes the package release.
+
+The fork's own files are `ARF-README.md`, the fork's agents file (`AGENTS.md`, or `AGENTS-override.md`
+where upstream has an `AGENTS.md` of its own), everything under `arf/`, `.github/README.md` and
+`.github/workflows/arf-*.yml`. They live on the line itself and are never part of the series.
+
+To read the history (with release 4.24.2-arf-3 as the example):
+
+```sh
+git log --first-parent main        # releases and changes to the fork's files, then older history
+git log 4.24.2..4.24.2-arf-3^2     # the patches of a release, one commit each
+git log --first-parent main -- ARF-README.md AGENTS.md AGENTS-override.md arf .github   # the fork's own files
+```
+
+And everything a release changes against upstream:
+
+```sh
+git diff 4.24.2 4.24.2-arf-3
+```
+
+## How a new upstream tag is taken
+
+The program `arf-forks` replays the series on the new tag and builds the release commit as a
+candidate. The candidate is built and tested before it is published: the line and the tag are pushed
+together. When a patch conflicts, the program stops and reports the patch and the files. A person or a
+coding agent then adapts the series and hands it back in. The rules for that are in the fork's agents
+file: `AGENTS.md`, which is named `AGENTS-override.md` once an upstream tag brings an `AGENTS.md` of
+its own; upstream's file then governs how their code is written, the fork's file governs the patches
+and every merge collision, and where the two disagree about those, the fork's file wins.
+
+## Change log
+
+Newest first. Entries above the line "Before the fork had releases" are written by `arf-forks` at each release.
+
+<!-- arf:changelog -->
+- **4.24.2-arf-3** (2026-12-28): upstream 4.24.2; 2 patches
+
+### Before the fork had releases
+
+The patches were then kept as files with the distribution's GTK 4 package. "Package release" is the
+number of that package, built on upstream 4.24.2.
+
+- **2026-12-27**, package release 2: patch 2 (the turning highlight). A change later the same day,
+  under the same release number, made a step start no CSS transition.
+- **2026-12-25**, package release 1: patch 1 (`arf_titlebar_v1`).
