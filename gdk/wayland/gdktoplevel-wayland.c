@@ -50,6 +50,7 @@
 
 #include "gdksurface-wayland-private.h"
 #include "gdktoplevel-wayland-private.h"
+#include "gdktitlebarroom-private.h"
 #include "gdksubsurface-wayland-private.h"
 #include "gdkshm-private.h"
 
@@ -91,7 +92,14 @@ struct _GdkWaylandToplevel
     struct zxdg_toplevel_v6 *zxdg_toplevel_v6;
     struct xdg_dialog_v1 *xdg_dialog;
     struct xdg_toplevel_icon_v1 *toplevel_icon;
+    struct arf_titlebar_v1 *arf_titlebar;
   } display_server;
+
+  struct {
+    guint left, right, height;
+    guint state;       /* 0 not kept, 1 kept, 2 kept beside a sidebar */
+    GHashTable *parts; /* widget -> GdkTitlebarPart */
+  } titlebar_room;
 
   GdkWaylandToplevel *transient_for;
 
@@ -263,6 +271,9 @@ gdk_wayland_toplevel_hide_surface (GdkWaylandSurface *wayland_surface)
   g_clear_pointer (&toplevel->display_server.xdg_toplevel, xdg_toplevel_destroy);
   g_clear_pointer (&toplevel->display_server.zxdg_toplevel_v6, zxdg_toplevel_v6_destroy);
   g_clear_pointer (&toplevel->display_server.xdg_dialog, xdg_dialog_v1_destroy);
+  g_clear_pointer (&toplevel->display_server.arf_titlebar, arf_titlebar_v1_destroy);
+  toplevel->titlebar_room.left = toplevel->titlebar_room.right = 0;
+  toplevel->titlebar_room.state = 0;
 
   if (toplevel->display_server.gtk_surface)
     {
@@ -1138,6 +1149,102 @@ static const struct gtk_surface1_listener gtk_surface_listener = {
   gtk_surface_configure_edges
 };
 
+static guint titlebar_room_signal;
+
+/* The room is kept only when there is somewhere to keep it at both ends:
+ * a window that could only keep one end would have the other covered.
+ */
+static void
+titlebar_room_update (GdkWaylandToplevel *toplevel,
+                      gboolean            always_tell)
+{
+  gboolean start = FALSE, sidebar = FALSE, end = FALSE;
+  guint state = 0;
+
+  if (toplevel->titlebar_room.parts)
+    {
+      GHashTableIter iter;
+      gpointer part;
+
+      g_hash_table_iter_init (&iter, toplevel->titlebar_room.parts);
+      while (g_hash_table_iter_next (&iter, NULL, &part))
+        {
+          sidebar |= GPOINTER_TO_UINT (part) == GDK_TITLEBAR_PART_SIDEBAR;
+          start |= GPOINTER_TO_UINT (part) == GDK_TITLEBAR_PART_START;
+          end |= GPOINTER_TO_UINT (part) == GDK_TITLEBAR_PART_END;
+        }
+    }
+
+  if ((toplevel->titlebar_room.left || toplevel->titlebar_room.right) &&
+      (start || sidebar) && end)
+    state = sidebar ? 2 : 1;
+
+  if (state != toplevel->titlebar_room.state)
+    {
+      toplevel->titlebar_room.state = state;
+      if (toplevel->display_server.arf_titlebar)
+        arf_titlebar_v1_set_state (toplevel->display_server.arf_titlebar, state);
+    }
+  else if (!always_tell)
+    return;
+
+  g_signal_emit (toplevel, titlebar_room_signal, 0);
+}
+
+static void
+arf_titlebar_room (void                   *data,
+                   struct arf_titlebar_v1 *arf_titlebar,
+                   uint32_t                left,
+                   uint32_t                right,
+                   uint32_t                height)
+{
+  GdkWaylandToplevel *toplevel = data;
+
+  toplevel->titlebar_room.left = left;
+  toplevel->titlebar_room.right = right;
+  toplevel->titlebar_room.height = height;
+  titlebar_room_update (toplevel, TRUE);
+}
+
+static const struct arf_titlebar_v1_listener arf_titlebar_listener = {
+  arf_titlebar_room
+};
+
+void
+gdk_wayland_toplevel_set_titlebar_part (GdkToplevel     *toplevel,
+                                        gpointer         widget,
+                                        GdkTitlebarPart  part)
+{
+  GdkWaylandToplevel *self = GDK_WAYLAND_TOPLEVEL (toplevel);
+
+  if (!self->titlebar_room.parts)
+    self->titlebar_room.parts = g_hash_table_new (NULL, NULL);
+
+  if (part == GDK_TITLEBAR_PART_NONE)
+    g_hash_table_remove (self->titlebar_room.parts, widget);
+  else
+    g_hash_table_insert (self->titlebar_room.parts, widget, GUINT_TO_POINTER (part));
+
+  titlebar_room_update (self, FALSE);
+}
+
+gboolean
+gdk_wayland_toplevel_get_titlebar_room (GdkToplevel *toplevel,
+                                        guint       *left,
+                                        guint       *right,
+                                        guint       *height,
+                                        gboolean    *kept)
+{
+  GdkWaylandToplevel *self = GDK_WAYLAND_TOPLEVEL (toplevel);
+
+  *left = self->titlebar_room.left;
+  *right = self->titlebar_room.right;
+  *height = self->titlebar_room.height;
+  *kept = self->titlebar_room.state > 0;
+
+  return *left > 0 || *right > 0;
+}
+
 static gboolean
 gdk_wayland_toplevel_init_gtk_surface (GdkWaylandToplevel *wayland_toplevel)
 {
@@ -1165,6 +1272,17 @@ gdk_wayland_toplevel_init_gtk_surface (GdkWaylandToplevel *wayland_toplevel)
   gtk_surface1_add_listener (wayland_toplevel->display_server.gtk_surface,
                              &gtk_surface_listener,
                              wayland_surface);
+
+  if (display->arf_titlebar_manager && !wayland_toplevel->display_server.arf_titlebar)
+    {
+      wayland_toplevel->display_server.arf_titlebar =
+        arf_titlebar_manager_v1_get_titlebar (display->arf_titlebar_manager,
+                                              wayland_surface->display_server.wl_surface);
+      wl_proxy_set_queue ((struct wl_proxy *) wayland_toplevel->display_server.arf_titlebar,
+                          wayland_surface->event_queue);
+      arf_titlebar_v1_add_listener (wayland_toplevel->display_server.arf_titlebar,
+                                    &arf_titlebar_listener, wayland_toplevel);
+    }
 
   return TRUE;
 }
@@ -1616,6 +1734,9 @@ gdk_wayland_toplevel_finalize (GObject *object)
   g_clear_pointer (&self->a11y.dbus_name, g_free);
   g_clear_pointer (&self->a11y.toplevel_object_path, g_free);
 
+  g_clear_pointer (&GDK_WAYLAND_TOPLEVEL (object)->titlebar_room.parts,
+                   g_hash_table_unref);
+
   G_OBJECT_CLASS (gdk_wayland_toplevel_parent_class)->finalize (object);
 }
 
@@ -1643,6 +1764,11 @@ gdk_wayland_toplevel_class_init (GdkWaylandToplevelClass *class)
   GObjectClass *object_class = G_OBJECT_CLASS (class);
   GdkSurfaceClass *surface_class = GDK_SURFACE_CLASS (class);
   GdkWaylandSurfaceClass *wayland_surface_class = GDK_WAYLAND_SURFACE_CLASS (class);
+
+  titlebar_room_signal =
+    g_signal_new (g_intern_static_string ("titlebar-room-changed"),
+                  G_TYPE_FROM_CLASS (class), G_SIGNAL_RUN_LAST, 0,
+                  NULL, NULL, NULL, G_TYPE_NONE, 0);
 
   object_class->get_property = gdk_wayland_toplevel_get_property;
   object_class->set_property = gdk_wayland_toplevel_set_property;
