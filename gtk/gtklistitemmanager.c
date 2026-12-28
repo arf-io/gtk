@@ -61,6 +61,7 @@ struct _GtkListItemTracker
 struct _GtkListItemChange
 {
   GHashTable *deleted_items;
+  GtkListItemBase *deleted_focus;
   GQueue recycled_items;
   GQueue recycled_headers;
 };
@@ -71,8 +72,23 @@ static void
 gtk_list_item_change_init (GtkListItemChange *change)
 {
   change->deleted_items = NULL;
+  change->deleted_focus = NULL;
   g_queue_init (&change->recycled_items);
   g_queue_init (&change->recycled_headers);
+}
+
+static void
+gtk_list_item_change_unparent_item (gpointer widget)
+{
+  gtk_list_item_base_update (GTK_LIST_ITEM_BASE (widget), GTK_INVALID_LIST_POSITION, NULL, FALSE);
+  gtk_widget_unparent (widget);
+}
+
+static void
+gtk_list_item_change_unparent_header (gpointer widget)
+{
+  gtk_list_header_base_update (GTK_LIST_HEADER_BASE (widget), NULL, GTK_INVALID_LIST_POSITION, GTK_INVALID_LIST_POSITION);
+  gtk_widget_unparent (widget);
 }
 
 static void
@@ -81,11 +97,12 @@ gtk_list_item_change_finish (GtkListItemChange *change)
   GtkWidget *widget;
 
   g_clear_pointer (&change->deleted_items, g_hash_table_destroy);
+  g_clear_pointer (&change->deleted_focus, gtk_list_item_change_unparent_item);
 
   while ((widget = g_queue_pop_head (&change->recycled_items)))
-    gtk_widget_unparent (widget);
+    gtk_list_item_change_unparent_item (widget);
   while ((widget = g_queue_pop_head (&change->recycled_headers)))
-    gtk_widget_unparent (widget);
+    gtk_list_item_change_unparent_header (widget);
 }
 
 static void
@@ -111,8 +128,17 @@ static void
 gtk_list_item_change_release (GtkListItemChange *change,
                               GtkListItemBase   *widget)
 {
+  GtkWidget *parent = gtk_widget_get_parent (GTK_WIDGET (widget));
+
+  if (parent && gtk_widget_get_focus_child (parent) == GTK_WIDGET (widget))
+    {
+      g_assert (change->deleted_focus == NULL);
+      change->deleted_focus = widget;
+      return;
+    }
+
   if (change->deleted_items == NULL)
-    change->deleted_items = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) gtk_widget_unparent);
+    change->deleted_items = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, gtk_list_item_change_unparent_item);
 
   if (!g_hash_table_replace (change->deleted_items, gtk_list_item_base_get_item (GTK_LIST_ITEM_BASE (widget)), widget))
     {
@@ -125,6 +151,10 @@ gtk_list_item_change_find (GtkListItemChange *change,
                            gpointer           item)
 {
   gpointer result;
+
+  if (change->deleted_focus &&
+      gtk_list_item_base_get_item (change->deleted_focus) == item)
+    return g_steal_pointer (&change->deleted_focus);
 
   if (change->deleted_items && g_hash_table_steal_extended (change->deleted_items, item, NULL, &result))
     return result;
@@ -145,6 +175,18 @@ gtk_list_item_change_get (GtkListItemChange *change,
   result = g_queue_pop_head (&change->recycled_items);
   if (result)
     return result;
+
+  if (change->deleted_items)
+    {
+      GHashTableIter iter;
+
+      g_hash_table_iter_init (&iter, change->deleted_items);
+      if (g_hash_table_iter_next (&iter, NULL, (gpointer *) &result))
+        {
+          g_hash_table_iter_steal (&iter);
+          return result;
+        }
+    }
 
   return NULL;
 }
@@ -965,7 +1007,7 @@ gtk_list_item_manager_add_items (GtkListItemManager *self,
     {
       GtkListTile *section = gtk_list_tile_get_previous_skip (tile);
 
-      if (section != NULL && section->type == GTK_LIST_TILE_HEADER)
+      if (section != NULL && gtk_list_tile_is_header (section))
         {
           guint start, end;
           GtkListTile *footer = gtk_list_tile_get_footer (self, section);
@@ -1130,6 +1172,13 @@ gtk_list_item_manager_gc_tiles (GtkListItemManager *self)
        tile = gtk_list_tile_gc (self, gtk_rb_tree_node_get_next (tile)))
     {
     }
+}
+
+static void
+gtk_list_item_manager_gc_unmapped (GtkListItemManager *self)
+{
+  if (!gtk_widget_get_mapped (self->widget))
+    gtk_list_item_manager_gc_tiles (self);
 }
 
 static void
@@ -1613,6 +1662,8 @@ gtk_list_item_manager_model_items_changed_cb (GListModel         *model,
 
   gtk_list_item_change_finish (&change);
 
+  gtk_list_item_manager_gc_unmapped (self);
+
   gtk_widget_queue_resize (self->widget);
 }
 
@@ -1692,6 +1743,8 @@ gtk_list_item_manager_model_sections_changed_cb (GListModel         *model,
   gtk_list_item_manager_ensure_items (self, &change, G_MAXUINT, 0);
 
   gtk_list_item_change_finish (&change);
+
+  gtk_list_item_manager_gc_unmapped (self);
 
   gtk_widget_queue_resize (GTK_WIDGET (self->widget));
 }
@@ -1947,7 +2000,7 @@ gtk_list_item_tracker_free (GtkListItemManager *self,
   gtk_widget_queue_resize (self->widget);
 }
 
-void
+gboolean
 gtk_list_item_tracker_set_position (GtkListItemManager *self,
                                     GtkListItemTracker *tracker,
                                     guint               position,
@@ -1956,30 +2009,63 @@ gtk_list_item_tracker_set_position (GtkListItemManager *self,
 {
   GtkListItemChange change;
   GtkListTile *tile;
-  guint n_items;
-
-  gtk_list_item_tracker_unset_position (self, tracker);
+  guint n_items = 0;
+  guint old_start = 0, old_n_items = 0;
+  guint start, count;
+  gboolean had_range;
 
   if (self->model == NULL)
-    return;
+    position = GTK_INVALID_LIST_POSITION;
+  else
+    {
+      n_items = g_list_model_get_n_items (G_LIST_MODEL (self->model));
+      if (position >= n_items)
+        position = n_items - 1; /* for n_items == 0 this underflows to GTK_INVALID_LIST_POSITION */
+    }
 
-  n_items = g_list_model_get_n_items (G_LIST_MODEL (self->model));
-  if (position >= n_items)
-    position = n_items - 1; /* for n_items == 0 this underflows to GTK_INVALID_LIST_POSITION */
+  if (tracker->position == position &&
+      tracker->n_before == n_before &&
+      tracker->n_after == n_after)
+    return FALSE;
 
+  had_range = tracker->widget != NULL &&
+              gtk_list_item_tracker_query_range (self, tracker, n_items,
+                                                 &old_start, &old_n_items);
+
+  gtk_list_item_tracker_unset_position (self, tracker);
   tracker->position = position;
   tracker->n_before = n_before;
   tracker->n_after = n_after;
+
+  if (position == GTK_INVALID_LIST_POSITION)
+    return TRUE;
+
+  if (had_range &&
+      gtk_list_item_tracker_query_range (self, tracker, n_items, &start, &count) &&
+      start == old_start && count == old_n_items)
+    {
+      tile = gtk_list_item_manager_get_nth (self, position, NULL);
+      tracker->widget = GTK_LIST_ITEM_BASE (tile->widget);
+      gtk_widget_queue_resize (self->widget);
+      return TRUE;
+    }
 
   gtk_list_item_change_init (&change);
   gtk_list_item_manager_ensure_items (self, &change, G_MAXUINT, 0);
   gtk_list_item_change_finish (&change);
 
-  tile = gtk_list_item_manager_get_nth (self, position, NULL);
-  if (tile)
-    tracker->widget = GTK_LIST_ITEM_BASE (tile->widget);
+  if (tracker->position == position &&
+      tracker->n_before == n_before &&
+      tracker->n_after == n_after)
+    {
+      tile = gtk_list_item_manager_get_nth (self, position, NULL);
+      if (tile)
+        tracker->widget = GTK_LIST_ITEM_BASE (tile->widget);
+    }
 
   gtk_widget_queue_resize (self->widget);
+
+  return TRUE;
 }
 
 guint

@@ -137,6 +137,7 @@ test_rounded_rect_winding (void)
 
   gsk_path_unref (path2);
   gsk_path_unref (path1);
+  gsk_path_unref (path);
 }
 
 static void
@@ -170,6 +171,7 @@ test_rect_winding (void)
   gsk_path_unref (path3);
   gsk_path_unref (path2);
   gsk_path_unref (path1);
+  gsk_path_unref (path);
 }
 
 static void
@@ -236,7 +238,13 @@ classify_test_path (gconstpointer data)
   GskPathClassification result;
   GskRoundedRect rect;
   const char *kind[] = {
-    "empty", "rect", "rounded", "circle", "general"
+    [GSK_PATH_EMPTY] = "empty",
+    [GSK_PATH_RECT] = "rect",
+    [GSK_PATH_ROUNDED_RECT] = "rounded",
+    [GSK_PATH_CIRCLE] = "circle",
+    [GSK_PATH_APPROXIMATE_ROUNDED_RECT] = "approx rounded",
+    [GSK_PATH_APPROXIMATE_CIRCLE] = "approx circle",
+    [GSK_PATH_GENERAL] = "general"
   };
 
   if (g_test_verbose ())
@@ -466,6 +474,36 @@ static ClassifyTestData tests[] = {
     "  20 12"
     "Z"
     "M 20 12", GSK_PATH_APPROXIMATE_ROUNDED_RECT },
+  { "M 20 12"
+    "C 15.5820312 12"
+    "  12 15.7304688"
+    "  12 20.3320312"
+    "L 12 103.667969"
+    "C 12 108.269531"
+    "  15.5820312 112"
+    "  20 112"
+    "L 108 112"
+    "C 112.417969 112"
+    "  116 108.269531"
+    "  116 103.667969"
+    "L 116 20.3320312"
+    "C 116 15.7304688"
+    "  112.417969 12"
+    "  108 12"
+    "L 20 12"
+    "Z", GSK_PATH_APPROXIMATE_ROUNDED_RECT },
+  { "M 12 -94.03125 C 7.0283670425415039 -94.03125, 2.96875 -89.971633911132812, 2.96875 -85 L 2.96875 -14 C 2.96875 -9.0283670425415039, 7.0283670425415039 -4.96875, 12 -4.96875 L 84 -4.96875 C 88.971633911132812 -4.96875, 93.03125 -9.0283670425415039, 93.03125 -14 L 93.03125 -85 C 93.03125 -89.971633911132812, 88.971633911132812 -94.03125, 84 -94.03125 L 12 -94.03125 Z",
+    GSK_PATH_APPROXIMATE_ROUNDED_RECT },
+  { "M 12 -95.03125\
+             C 6.4889097213745117 -95.03125, 1.96875 -90.511093139648438, 1.96875 -85\
+             L 1.96875 -14\
+             C 1.96875 -8.4889097213745117, 6.4889097213745117 -3.96875, 12 -3.96875\
+             L 84 -3.96875\
+             C 89.511093139648438 -3.96875, 94.03125 -8.4889097213745117, 94.03125 -14\
+             L 94.03125 -85\
+             C 94.03125 -90.511093139648438, 89.511093139648438 -95.03125, 84 -95.03125\
+             L 12 -95.03125 Z",
+    GSK_PATH_APPROXIMATE_ROUNDED_RECT },
 };
 
 static void
@@ -473,13 +511,14 @@ add_classify_tests (void)
 {
   GskRoundedRect r;
 
-  unsigned int i;
+  unsigned int i = 1;
 
   for (i = 1; i <= G_N_ELEMENTS (tests); i++)
     add_classify_test (i, tests[i - 1].path_str, tests[i - 1].expected);
 
   add_classify_rect_test (i++, &GRAPHENE_RECT_INIT (0, 0, 10, 10), GSK_PATH_RECT);
   add_classify_circle_test (i++, &GRAPHENE_RECT_INIT (0, 0, 10, 10), GSK_PATH_CIRCLE);
+  add_classify_circle_test (i++, &GRAPHENE_RECT_INIT (10, 20, 30, 30), GSK_PATH_CIRCLE);
   add_classify_rounded_rect_test (i++, &RR (0, 0, 10, 10, 1), GSK_PATH_ROUNDED_RECT);
   add_classify_rounded_rect_test (i++, &RR (0, 0, 10, 10, 0), GSK_PATH_GENERAL);
 
@@ -487,6 +526,124 @@ add_classify_tests (void)
   r.corner[0].width = r.corner[1].height = 1;
 
   add_classify_rounded_rect_test (i++, &r, GSK_PATH_GENERAL);
+}
+
+static void
+test_angles (void)
+{
+  GskPathBuilder *builder;
+  GskPath *path;
+  GskRoundedRect rect;
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_add_circle (builder, &GRAPHENE_POINT_INIT (5, 5), 5);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_add_circle (builder, &GRAPHENE_POINT_INIT (5, 5), 0);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_ZERO_LENGTH | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_add_rect (builder, &GRAPHENE_RECT_INIT (0, 0, 10, 10));
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_FLAT | GSK_PATH_OBTUSE));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_add_rounded_rect (builder, &GSK_ROUNDED_RECT_INIT (0, 0, 10, 10));
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_OBTUSE));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_rounded_rect_init_from_rect (&rect, &GRAPHENE_RECT_INIT (0, 0, 10, 10), 5);
+  gsk_path_builder_add_rounded_rect (builder, &rect);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_rounded_rect_init (&rect, &GRAPHENE_RECT_INIT (0, 0, 10, 10),
+                                &GRAPHENE_SIZE_INIT (5, 5),
+                                &GRAPHENE_SIZE_INIT (0, 0),
+                                &GRAPHENE_SIZE_INIT (5, 5),
+                                &GRAPHENE_SIZE_INIT (5, 5));
+  gsk_path_builder_add_rounded_rect (builder, &rect);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_CLOSED | GSK_PATH_OBTUSE));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_move_to (builder, 5, 5);
+  gsk_path_builder_line_to (builder, 10, 10);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_FLAT | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_move_to (builder, 5, 5);
+  gsk_path_builder_line_to (builder, 10, 10);
+  gsk_path_builder_line_to (builder, 20, 20);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_FLAT | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_move_to (builder, 5, 5);
+  gsk_path_builder_line_to (builder, 10, 5);
+  gsk_path_builder_line_to (builder, 20, 20);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_FLAT | GSK_PATH_OBTUSE));
+  gsk_path_unref (path);
+
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_move_to (builder, 5, 5);
+  gsk_path_builder_line_to (builder, 10, 5);
+  gsk_path_builder_line_to (builder, 5, 10);
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == GSK_PATH_FLAT);
+  gsk_path_unref (path);
+
+  /* obtuse until we close */
+  builder = gsk_path_builder_new ();
+  gsk_path_builder_move_to (builder, 0, 0);
+  gsk_path_builder_line_to (builder, 10, 0);
+  gsk_path_builder_line_to (builder, 0, 10);
+  gsk_path_builder_line_to (builder, 5, 10);
+  gsk_path_builder_line_to (builder, 5, 1);
+  gsk_path_builder_close (builder);
+
+  path = gsk_path_builder_free_to_path (builder);
+  g_assert_true (gsk_path_get_flags (path) == (GSK_PATH_FLAT | GSK_PATH_CLOSED));
+  gsk_path_unref (path);
+
+  for (unsigned int i = 0; i < 360; i++)
+    {
+      GskTransform *t = gsk_transform_rotate (NULL, i);
+      graphene_point_t p;
+
+      builder = gsk_path_builder_new ();
+
+      gsk_transform_transform_point (t, &GRAPHENE_POINT_INIT (0, 0), &p);
+      gsk_path_builder_move_to (builder, p.x, p.y);
+      gsk_transform_transform_point (t, &GRAPHENE_POINT_INIT (10, 0), &p);
+      gsk_path_builder_line_to (builder, p.x, p.y);
+      gsk_transform_transform_point (t, &GRAPHENE_POINT_INIT (10, 10), &p);
+      gsk_path_builder_line_to (builder, p.x, p.y);
+      gsk_transform_transform_point (t, &GRAPHENE_POINT_INIT (0, 10), &p);
+      gsk_path_builder_line_to (builder, p.x, p.y);
+      gsk_path_builder_close (builder);
+
+      path = gsk_path_builder_free_to_path (builder);
+      g_assert_true ((gsk_path_get_flags (path) & GSK_PATH_OBTUSE) != 0);
+      gsk_path_unref (path);
+
+      gsk_transform_unref (t);
+    }
 }
 
 int
@@ -498,6 +655,8 @@ main (int argc, char *argv[])
   g_test_add_func ("/path/rounded-rect/winding", test_rounded_rect_winding);
   g_test_add_func ("/path/rect/winding", test_rect_winding);
   g_test_add_func ("/path/zero-length", test_zero_length);
+  g_test_add_func ("/path/angles", test_angles);
+
   add_classify_tests ();
 
   return g_test_run ();

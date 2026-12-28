@@ -32,6 +32,7 @@
 #include <glib/gi18n-lib.h>
 
 #include "gtkaccessibletextprivate.h"
+#include "gtkactiontreeprivate.h"
 #include "gtkadjustmentprivate.h"
 #include "gtkcsscolorvalueprivate.h"
 #include "gtkcssenumvalueprivate.h"
@@ -161,9 +162,9 @@
  * `GtkTextView` uses the [enum@Gtk.AccessibleRole.text_box] role.
  */
 
-/* How scrolling, validation, exposes, etc. work.
+/* How scrolling, validation, snapshots, etc. work.
  *
- * The expose_event handler has the invariant that the onscreen lines
+ * The snapshot handler has the invariant that the onscreen lines
  * have been validated.
  *
  * There are two ways that onscreen lines can become invalid. The first
@@ -172,7 +173,7 @@
  * gtk_text_view_value_changed() and goes like this:
  *   - gdk_surface_scroll() to reflect the new adjustment value
  *   - validate the lines that were moved onscreen
- *   - gdk_surface_process_updates() to handle the exposes immediately
+ *   - gdk_surface_process_updates() to handle the snapshots immediately
  *
  * The second way is that you get the “invalidated” signal from the layout,
  * indicating that lines have become invalid. This code path begins in
@@ -190,7 +191,7 @@
  *
  * Also, in size_allocate, if we invalidate some lines from changing
  * the layout width, we need to go ahead and run the high-priority idle,
- * because GTK sends exposes right after doing the size allocates without
+ * because GTK does snapshotting right after doing the size allocates without
  * returning to the main loop. This is also why the high-priority idle
  * is at a higher priority than resizing.
  *
@@ -286,13 +287,14 @@ struct _GtkTextViewPrivate
   GtkTextMark *first_para_mark; /* Mark at the beginning of the first onscreen paragraph */
   int first_para_pixels;       /* Offset of top of screen in the first onscreen paragraph */
 
-  guint64 blink_start_time;
+  gint64 blink_start_time;
+  gint64 blink_cycle_start;
+  guint blink_timeout;
   guint blink_tick;
   float cursor_alpha;
 
   guint scroll_timeout;
 
-  guint first_validate_idle;        /* Idle to revalidate onscreen portion, runs before resize */
   guint incremental_validate_idle;  /* Idle to revalidate offscreen portions, runs after redraw */
 
   /* Mark for drop target */
@@ -344,7 +346,7 @@ struct _GtkTextViewPrivate
 
   guint accepts_tab : 1;
 
-  /* debug flag - means that we've validated onscreen since the
+  /* whether we've validated onscreen since the
    * last "invalidate" signal from the layout
    */
   guint onscreen_validated : 1;
@@ -463,6 +465,7 @@ static void gtk_text_view_size_allocate        (GtkWidget           *widget,
 static void gtk_text_view_realize              (GtkWidget           *widget);
 static void gtk_text_view_unrealize            (GtkWidget           *widget);
 static void gtk_text_view_map                  (GtkWidget           *widget);
+static void gtk_text_view_unmap                (GtkWidget           *widget);
 static void gtk_text_view_css_changed          (GtkWidget           *widget,
                                                 GtkCssStyleChange   *change);
 static void gtk_text_view_direction_changed    (GtkWidget        *widget,
@@ -957,6 +960,7 @@ gtk_text_view_class_init (GtkTextViewClass *klass)
   widget_class->realize = gtk_text_view_realize;
   widget_class->unrealize = gtk_text_view_unrealize;
   widget_class->map = gtk_text_view_map;
+  widget_class->unmap = gtk_text_view_unmap;
   widget_class->css_changed = gtk_text_view_css_changed;
   widget_class->direction_changed = gtk_text_view_direction_changed;
   widget_class->system_setting_changed = gtk_text_view_system_setting_changed;
@@ -2509,7 +2513,7 @@ gtk_text_view_get_iter_location (GtkTextView       *text_view,
 
   gtk_text_view_ensure_layout (text_view);
 
-  gtk_text_layout_get_iter_location (text_view->priv->layout, iter, location);
+  gtk_text_layout_get_iter_location (text_view->priv->layout, iter, location, FALSE);
 }
 
 /**
@@ -2631,7 +2635,8 @@ _gtk_text_view_scroll_to_iter (GtkTextView   *text_view,
 
   gtk_text_layout_get_iter_location (priv->layout,
                                      iter,
-                                     &cursor);
+                                     &cursor,
+                                     !use_align);
 
   DV (g_print (" target cursor %d,%d  %d x %d\n", cursor.x, cursor.y, cursor.width, cursor.height));
 
@@ -2739,7 +2744,13 @@ _gtk_text_view_scroll_to_iter (GtkTextView   *text_view,
 
   if (screen_dest.y != screen.y)
     {
-      gtk_adjustment_animate_to_value (priv->vadjustment, screen_dest.y  + priv->top_margin);
+      /* The destination can move as lines above it are validated. Jump
+       * there now so the first paragraph mark can keep it in view.
+       */
+      if (gtk_text_layout_is_valid (priv->layout))
+        gtk_adjustment_animate_to_value (priv->vadjustment, screen_dest.y + priv->top_margin);
+      else
+        gtk_adjustment_set_value (priv->vadjustment, screen_dest.y + priv->top_margin);
 
       DV (g_print (" vert increment %d\n", screen_dest.y - screen.y));
     }
@@ -3023,12 +3034,18 @@ static void
 gtk_text_view_update_im_spot_location (GtkTextView *text_view)
 {
   GdkRectangle area;
+  int x_offset = 0;
+  int y_offset = 0;
 
   if (text_view->priv->layout == NULL)
     return;
 
-  int x_offset = 0;
-  int y_offset = 0;
+  /* There is no useful cursor location before allocation. At width zero,
+   * a long paragraph would wrap once per character, and we'd throw that
+   * work away as soon as we get the actual width.
+   */
+  if (gtk_widget_get_width (GTK_WIDGET (text_view)) == 0)
+    return;
 
   calculate_gutter_offsets (text_view, &x_offset, &y_offset);
 
@@ -4029,15 +4046,9 @@ gtk_text_view_place_cursor_onscreen (GtkTextView *text_view)
 }
 
 static void
-gtk_text_view_remove_validate_idles (GtkTextView *text_view)
+gtk_text_view_remove_validate_idle (GtkTextView *text_view)
 {
   GtkTextViewPrivate *priv = text_view->priv;
-
-  if (priv->first_validate_idle != 0)
-    {
-      DV (g_print ("Removing first validate idle: %s\n", G_STRLOC));
-      g_clear_handle_id (&priv->first_validate_idle, g_source_remove);
-    }
 
   g_clear_handle_id (&priv->incremental_validate_idle, g_source_remove);
 }
@@ -4057,7 +4068,7 @@ gtk_text_view_dispose (GObject *object)
     }
 
   gtk_im_context_set_client_widget (priv->im_context, NULL);
-  gtk_text_view_remove_validate_idles (text_view);
+  gtk_text_view_remove_validate_idle (text_view);
   gtk_text_view_set_buffer (text_view, NULL);
   gtk_text_view_destroy_layout (text_view);
 
@@ -4847,9 +4858,9 @@ gtk_text_view_size_allocate (GtkWidget *widget,
       gtk_text_layout_set_mru_size (priv->layout, mru_size);
     }
 
-  /* The GTK resize loop processes all the pending exposes right
-   * after doing the resize stuff, so the idle sizer won't have a
-   * chance to run. So we do the work here.
+  /* The GTK resize loop does snapshotting right after doing
+   * the resize stuff, so the idle sizer won't have a chance
+   * to run. So we do the work here.
    */
   gtk_text_view_flush_first_validate (text_view);
 
@@ -4928,18 +4939,16 @@ static void
 gtk_text_view_flush_first_validate (GtkTextView *text_view)
 {
   GtkTextViewPrivate *priv = text_view->priv;
-
-  if (priv->first_validate_idle == 0)
-    return;
+  gboolean onscreen_was_validated = priv->onscreen_validated;
 
   /* Do this first, which means that if an "invalidate"
-   * occurs during any of this process, a new first_validate_callback
-   * will be installed, and we'll start again.
+   * occurs during any of this process, onscreen_validated will be set
+   * back to false, and we'll start again.
    */
-  DV (g_print ("removing first validate in %s\n", G_STRLOC));
-  g_clear_handle_id (&priv->first_validate_idle, g_source_remove);
+  DV (g_print ("resetting onscreen_validated in %s\n", G_STRLOC));
+  priv->onscreen_validated = TRUE;
 
-  /* be sure we have up-to-date screen size set on the
+  /* Make sure we have up-to-date screen size set on the
    * layout.
    */
   gtk_text_view_update_layout_width (text_view);
@@ -4947,42 +4956,26 @@ gtk_text_view_flush_first_validate (GtkTextView *text_view)
   /* Bail out if we invalidated stuff; scrolling right away will just
    * confuse the issue.
    */
-  if (priv->first_validate_idle != 0)
+  if (!priv->onscreen_validated)
     {
       DV(g_print(">Width change forced requeue ("G_STRLOC")\n"));
+      return;
     }
-  else
-    {
-      /* scroll to any marks, if that's pending. This can jump us to
-       * the validation codepath used for scrolling onscreen, if so we
-       * bail out.  It won't jump if already in that codepath since
-       * value_changed is not recursive, so also validate if
-       * necessary.
-       */
-      if (!gtk_text_view_flush_scroll (text_view) ||
-          !priv->onscreen_validated)
-	gtk_text_view_validate_onscreen (text_view);
+  priv->onscreen_validated = onscreen_was_validated;
 
-      DV(g_print(">Leaving first validate idle ("G_STRLOC")\n"));
-
-      g_assert (priv->onscreen_validated);
-    }
-}
-
-static gboolean
-first_validate_callback (gpointer data)
-{
-  GtkTextView *text_view = data;
-
-  /* Note that some of this code is duplicated at the end of size_allocate,
-   * keep in sync with that.
+  /* Scroll to any marks, if that's pending. This can jump us to
+   * the validation codepath used for scrolling onscreen, if so we
+   * bail out.  It won't jump if already in that codepath since
+   * value_changed is not recursive, so also validate if
+   * necessary.
    */
+  if (!gtk_text_view_flush_scroll (text_view) ||
+      !priv->onscreen_validated)
+    gtk_text_view_validate_onscreen (text_view);
 
-  DV(g_print(G_STRLOC"\n"));
+  DV(g_print(">Leaving flush_first_validate ("G_STRLOC")\n"));
 
-  gtk_text_view_flush_first_validate (text_view);
-
-  return G_SOURCE_REMOVE;
+  g_assert (priv->onscreen_validated);
 }
 
 static gboolean
@@ -4993,7 +4986,8 @@ incremental_validate_callback (gpointer data)
 
   DV(g_print(G_STRLOC"\n"));
 
-  gtk_text_layout_validate (text_view->priv->layout, 2000);
+  gtk_text_layout_validate_with_deadline (text_view->priv->layout, 2000,
+                                          g_get_monotonic_time () + 2000);
 
   gtk_text_view_update_adjustments (text_view);
 
@@ -5020,13 +5014,7 @@ gtk_text_view_invalidate (GtkTextView *text_view)
   if (priv->layout == NULL)
     return;
 
-  if (!priv->first_validate_idle)
-    {
-      priv->first_validate_idle = g_idle_add_full (GTK_PRIORITY_RESIZE - 2, first_validate_callback, text_view, NULL);
-      gdk_source_set_static_name_by_id (priv->first_validate_idle, "[gtk] first_validate_callback");
-      DV (g_print (G_STRLOC": adding first validate idle %d\n",
-                   priv->first_validate_idle));
-    }
+  gtk_widget_queue_allocate (GTK_WIDGET (text_view));
 
   if (!priv->incremental_validate_idle)
     {
@@ -5102,9 +5090,11 @@ changed_handler (GtkTextLayout     *layout,
 
       if (new_first_para_top != old_first_para_top)
         {
-          priv->yoffset += new_first_para_top - old_first_para_top + priv->top_margin;
-
-          gtk_adjustment_set_value (text_view->priv->vadjustment, priv->yoffset);
+          /* Configure the adjustment with the new height before changing
+           * its value. Otherwise the old upper bound clamps the value and
+           * moves first_para_mark away from the paragraph we want onscreen.
+           */
+          gtk_text_view_update_adjustments (text_view);
         }
 
       /* FIXME be smarter about which anchored widgets we update */
@@ -5164,7 +5154,7 @@ gtk_text_view_unrealize (GtkWidget *widget)
       gtk_text_buffer_remove_selection_clipboard (priv->buffer, clipboard);
     }
 
-  gtk_text_view_remove_validate_idles (text_view);
+  gtk_text_view_remove_validate_idle (text_view);
 
   g_clear_pointer (&priv->popup_menu, gtk_widget_unparent);
 
@@ -5179,6 +5169,14 @@ gtk_text_view_map (GtkWidget *widget)
   gtk_widget_set_cursor_from_name (widget, "text");
 
   GTK_WIDGET_CLASS (gtk_text_view_parent_class)->map (widget);
+  gtk_text_view_check_cursor_blink (GTK_TEXT_VIEW (widget));
+}
+
+static void
+gtk_text_view_unmap (GtkWidget *widget)
+{
+  gtk_text_view_stop_cursor_blink (GTK_TEXT_VIEW (widget));
+  GTK_WIDGET_CLASS (gtk_text_view_parent_class)->unmap (widget);
 }
 
 static void
@@ -5887,8 +5885,7 @@ gtk_text_view_click_gesture_released (GtkGestureClick *gesture,
   buffer = get_buffer (text_view);
   gtk_text_buffer_get_selection_bounds (buffer, &start, &end);
 
-  if (gtk_event_treat_as_touch (event) &&
-      gtk_text_iter_compare (&start, &end) == 0 &&
+  if (gtk_text_iter_compare (&start, &end) == 0 &&
       gtk_text_iter_can_insert (&start, priv->editable) &&
       (gtk_text_view_get_input_hints (text_view) & GTK_INPUT_HINT_INHIBIT_OSK) == 0)
     gtk_im_context_activate_osk (priv->im_context, event);
@@ -6003,19 +6000,7 @@ gtk_text_view_paint (GtkWidget   *widget,
   g_return_if_fail (priv->layout != NULL);
   g_return_if_fail (priv->xoffset >= 0);
   g_return_if_fail (priv->yoffset >= - priv->top_margin);
-
-  while (priv->first_validate_idle != 0)
-    {
-      DV (g_print (G_STRLOC": first_validate_idle: %d\n",
-                   priv->first_validate_idle));
-      gtk_text_view_flush_first_validate (text_view);
-    }
-
-  if (!priv->onscreen_validated)
-    {
-      g_warning (G_STRLOC ": somehow some text lines were modified or scrolling occurred since the last validation of lines on the screen - may be a text widget bug.");
-      g_assert_not_reached ();
-    }
+  g_return_if_fail (priv->onscreen_validated);
 
   gtk_snapshot_save (snapshot);
   gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (-priv->xoffset, -priv->yoffset));
@@ -6109,7 +6094,7 @@ gtk_text_view_snapshot (GtkWidget   *widget,
   GtkTextViewPrivate *priv = text_view->priv;
   const GList *iter;
 
-  DV(g_print (">Exposed ("G_STRLOC")\n"));
+  DV(g_print (">Snapshot ("G_STRLOC")\n"));
 
   draw_text (widget, snapshot);
 
@@ -6276,67 +6261,116 @@ get_cursor_blink_timeout (GtkTextView *text_view)
  * Blink!
  */
 
-typedef struct {
-  guint64 start;
-  guint64 end;
-} BlinkData;
+static gboolean blink_cb         (GtkWidget     *widget,
+                                  GdkFrameClock *clock,
+                                  gpointer       user_data);
+static void     blink_timeout_cb (gpointer       user_data);
 
-static gboolean blink_cb (GtkWidget     *widget,
-                          GdkFrameClock *clock,
-                          gpointer       user_data);
-
-
-static void
-add_blink_timeout (GtkTextView *self,
-                   gboolean     delay)
+static float
+compute_blink (gint64  now,
+               gint64  start,
+               gint64  period,
+               gint64 *next_update)
 {
-  GtkTextViewPrivate *priv = self->priv;
-  BlinkData *data;
-  int blink_time;
+  gint64 elapsed;
+  float phase;
 
-  priv->blink_start_time = g_get_monotonic_time ();
-  priv->cursor_alpha = 1.0;
+  g_assert (period > 0);
+  g_assert (next_update != NULL);
 
-  blink_time = get_cursor_time (self);
-
-  data = g_new (BlinkData, 1);
-  data->start = priv->blink_start_time;
-  if (delay)
-    data->start += blink_time * 1000 / 2;
-  data->end = data->start + blink_time * 1000;
-
-  priv->blink_tick = gtk_widget_add_tick_callback (GTK_WIDGET (self),
-                                                   blink_cb,
-                                                   data,
-                                                   g_free);
-}
-
-static void
-remove_blink_timeout (GtkTextView *self)
-{
-  GtkTextViewPrivate *priv = self->priv;
-
-  if (priv->blink_tick)
+  if (now < start)
     {
-      gtk_widget_remove_tick_callback (GTK_WIDGET (self), priv->blink_tick);
-      priv->blink_tick = 0;
+      *next_update = start + period / 4;
+      return 1;
+    }
+
+  elapsed = (now - start) % period;
+  phase = elapsed / (float) period;
+
+  if (elapsed < period / 4)
+    {
+      *next_update = now - elapsed + period / 4;
+      return 1;
+    }
+  else if (elapsed < period / 2)
+    {
+      *next_update = 0;
+      return 1 - 4 * (phase - 0.25f);
+    }
+  else if (elapsed < 3 * period / 4)
+    {
+      *next_update = now - elapsed + 3 * period / 4;
+      return 0;
+    }
+  else
+    {
+      *next_update = 0;
+      return 4 * (phase - 0.75f);
     }
 }
 
-static float
-blink_alpha (float phase)
+static void
+set_cursor_alpha (GtkTextView *self,
+                  float        alpha)
 {
-  /* keep it simple, and split the blink cycle evenly
-   * into visible, fading out, invisible, fading in
-   */
-  if (phase < 0.25)
-    return 1;
-  else if (phase < 0.5)
-    return 1 - 4 * (phase - 0.25);
-  else if (phase < 0.75)
-    return 0;
-  else
-    return 4 * (phase - 0.75);
+  if (self->priv->cursor_alpha != alpha)
+    {
+      self->priv->cursor_alpha = alpha;
+      gtk_widget_queue_draw (GTK_WIDGET (self));
+    }
+}
+
+static gboolean
+update_cursor_blink (GtkTextView *self)
+{
+  GtkTextViewPrivate *priv = self->priv;
+  gint64 now = g_get_monotonic_time ();
+  gint64 deadline;
+  gint64 next_update;
+  float alpha;
+
+  g_assert (priv->blink_timeout == 0);
+
+  if (!priv->layout || !cursor_blinks (self) || !cursor_visible (self))
+    {
+      set_cursor_alpha (self, 1);
+      return G_SOURCE_REMOVE;
+    }
+
+  deadline = priv->blink_start_time +
+             (gint64) get_cursor_blink_timeout (self) * G_USEC_PER_SEC;
+  if (now >= deadline)
+    {
+      set_cursor_alpha (self, 1);
+      return G_SOURCE_REMOVE;
+    }
+
+  alpha = compute_blink (now, priv->blink_cycle_start,
+                         (gint64) get_cursor_time (self) * 1000,
+                         &next_update);
+  set_cursor_alpha (self, alpha);
+
+  if (next_update == 0)
+    return G_SOURCE_CONTINUE;
+
+  next_update = MIN (next_update, deadline);
+  priv->blink_timeout = g_timeout_add_once ((next_update - now + 999) / 1000,
+                                            blink_timeout_cb, self);
+  gdk_source_set_static_name_by_id (priv->blink_timeout, "[gtk] text view cursor blink");
+
+  return G_SOURCE_REMOVE;
+}
+
+static void
+blink_timeout_cb (gpointer user_data)
+{
+  GtkTextView *self = GTK_TEXT_VIEW (user_data);
+
+  self->priv->blink_timeout = 0;
+
+  if (update_cursor_blink (self))
+    self->priv->blink_tick = gtk_widget_add_tick_callback (GTK_WIDGET (self),
+                                                           blink_cb, NULL, NULL);
 }
 
 static gboolean
@@ -6344,50 +6378,42 @@ blink_cb (GtkWidget     *widget,
           GdkFrameClock *clock,
           gpointer       user_data)
 {
-  GtkTextView *text_view = GTK_TEXT_VIEW (widget);
-  GtkTextViewPrivate *priv = text_view->priv;
-  BlinkData *data = user_data;
-  int blink_timeout;
-  int blink_time;
-  guint64 now;
-  float phase;
-  float  alpha;
+  GtkTextView *self = GTK_TEXT_VIEW (widget);
 
-  g_assert (priv->layout);
-  g_assert (cursor_visible (text_view));
+  if (update_cursor_blink (self))
+    return G_SOURCE_CONTINUE;
 
-  blink_timeout = get_cursor_blink_timeout (text_view);
-  blink_time = get_cursor_time (text_view);
+  self->priv->blink_tick = 0;
+  return G_SOURCE_REMOVE;
+}
 
-  now = g_get_monotonic_time ();
+static void
+add_blink_timeout (GtkTextView *self,
+                   gboolean     delay)
+{
+  GtkTextViewPrivate *priv = self->priv;
 
-  if (now > priv->blink_start_time + blink_timeout * 1000000)
+  priv->blink_start_time = g_get_monotonic_time ();
+  priv->blink_cycle_start = priv->blink_start_time;
+  if (delay)
+    priv->blink_cycle_start += (gint64) get_cursor_time (self) * 1000 / 2;
+
+  if (update_cursor_blink (self))
+    priv->blink_tick = gtk_widget_add_tick_callback (GTK_WIDGET (self),
+                                                    blink_cb, NULL, NULL);
+}
+
+static void
+remove_blink_timeout (GtkTextView *self)
+{
+  GtkTextViewPrivate *priv = self->priv;
+
+  g_clear_handle_id (&priv->blink_timeout, g_source_remove);
+  if (priv->blink_tick)
     {
-      /* we've blinked enough without the user doing anything, stop blinking */
-      priv->cursor_alpha = 1.0;
-      remove_blink_timeout (text_view);
-      gtk_widget_queue_draw (widget);
-
-      return G_SOURCE_REMOVE;
+      gtk_widget_remove_tick_callback (GTK_WIDGET (self), priv->blink_tick);
+      priv->blink_tick = 0;
     }
-
-  phase = (now - data->start) / (float) (data->end - data->start);
-
-  if (now >= data->end)
-    {
-      data->start = data->end;
-      data->end = data->start + blink_time * 1000;
-    }
-
-  alpha = blink_alpha (phase);
-
-  if (priv->cursor_alpha != alpha)
-    {
-      priv->cursor_alpha = alpha;
-      gtk_widget_queue_draw (widget);
-    }
-
-  return G_SOURCE_CONTINUE;
 }
 
 
@@ -6404,12 +6430,12 @@ gtk_text_view_check_cursor_blink (GtkTextView *text_view)
 
   if (cursor_blinks (text_view) && cursor_visible (text_view))
     {
-      if (!priv->blink_tick)
+      if (!priv->blink_tick && !priv->blink_timeout)
         add_blink_timeout (text_view, FALSE);
     }
   else
     {
-      if (priv->blink_tick)
+      if (priv->blink_tick || priv->blink_timeout)
         remove_blink_timeout (text_view);
     }
 }
@@ -7473,8 +7499,8 @@ move_mark_to_pointer_and_scroll (GtkTextView    *text_view,
   DV(g_print (G_STRLOC": scrolling onscreen\n"));
   gtk_text_view_scroll_mark_onscreen (text_view, mark);
 
-  DV (g_print ("first validate idle leaving %s is %d\n",
-               G_STRLOC, text_view->priv->first_validate_idle));
+  DV (g_print ("onscreen_validated leaving %s is %d\n",
+               G_STRLOC, text_view->priv->onscreen_validated));
 }
 
 static gboolean
@@ -8210,7 +8236,7 @@ gtk_text_view_destroy_layout (GtkTextView *text_view)
     {
       const GList *iter;
 
-      gtk_text_view_remove_validate_idles (text_view);
+      gtk_text_view_remove_validate_idle (text_view);
 
       g_signal_handlers_disconnect_by_func (priv->layout,
 					    invalidated_handler,
@@ -8668,11 +8694,6 @@ gtk_text_view_value_changed (GtkAdjustment *adjustment,
         }
     }
 
-  /* This could result in invalidation, which would install the
-   * first_validate_idle, which would validate onscreen;
-   * but we're going to go ahead and validate here, so
-   * first_validate_idle shouldn't have anything to do.
-   */
   gtk_text_view_update_layout_width (text_view);
 
   /* We also update the IM spot location here, since the IM context
@@ -8686,9 +8707,6 @@ gtk_text_view_value_changed (GtkAdjustment *adjustment,
    * that, or shouldn't be.
    */
   gtk_text_view_validate_onscreen (text_view);
-
-  /* If this got installed, get rid of it, it's just a waste of time. */
-  g_clear_handle_id (&priv->first_validate_idle, g_source_remove);
 
   /* Allow to extend selection with mouse scrollwheel. Bug 710612 */
   if (gtk_gesture_is_active (priv->drag_gesture))
@@ -8974,6 +8992,7 @@ gtk_text_view_mark_set_handler (GtkTextBuffer     *buffer,
   GtkTextView *text_view = GTK_TEXT_VIEW (data);
   gboolean need_reset = FALSE;
   gboolean has_selection;
+  gboolean had_selection;
 
   if (mark == gtk_text_buffer_get_insert (buffer))
     {
@@ -8994,9 +9013,10 @@ gtk_text_view_mark_set_handler (GtkTextBuffer     *buffer,
       gtk_text_view_update_handles (text_view);
 
       has_selection = gtk_text_buffer_get_selection_bounds (get_buffer (text_view), NULL, NULL);
+      had_selection = gtk_css_node_get_visible (text_view->priv->selection_node);
       gtk_css_node_set_visible (text_view->priv->selection_node, has_selection);
 
-      if (has_selection)
+      if (has_selection || had_selection)
         gtk_accessible_text_update_selection_bound (GTK_ACCESSIBLE_TEXT (text_view));
     }
 }
@@ -9477,7 +9497,9 @@ append_bubble_item (GtkTextView *text_view,
   const char *action_name;
   GMenuModel *link;
   gboolean is_toggle_action = FALSE;
-  GtkActionMuxer *muxer;
+  GtkActionNode *node;
+  GtkActionKey *key;
+  GtkActionResolution resolution = GTK_ACTION_RESOLUTION_INIT;
   gboolean enabled;
   const GVariantType *param_type;
   const GVariantType *state_type;
@@ -9505,19 +9527,33 @@ append_bubble_item (GtkTextView *text_view,
   action_name = g_variant_get_string (att, NULL);
   g_variant_unref (att);
 
-  muxer = _gtk_widget_get_action_muxer (GTK_WIDGET (text_view), FALSE);
-  if (muxer)
+  key = gtk_action_key_new (action_name);
+  if (key != NULL)
     {
-      if (!gtk_action_muxer_query_action (muxer, action_name, &enabled, &param_type, &state_type, NULL, NULL))
-        return;
+      node = _gtk_widget_get_action_node (GTK_WIDGET (text_view), TRUE);
+      if (!gtk_action_resolution_init (&resolution, node, key) ||
+          !gtk_action_resolution_query (&resolution,
+                                        &enabled, &param_type, &state_type,
+                                        NULL, NULL))
+        {
+          gtk_action_resolution_clear (&resolution);
+          gtk_action_key_unref (key);
+          return;
+        }
 
       if (!enabled)
-        return;
+        {
+          gtk_action_resolution_clear (&resolution);
+          gtk_action_key_unref (key);
+          return;
+        }
 
       if (param_type == NULL &&
           state_type != NULL &&
           g_variant_type_equal (state_type, G_VARIANT_TYPE_BOOLEAN))
         is_toggle_action = TRUE;
+
+      gtk_action_key_unref (key);
     }
 
   if (is_toggle_action)
@@ -9531,6 +9567,8 @@ append_bubble_item (GtkTextView *text_view,
   gtk_actionable_set_action_name (GTK_ACTIONABLE (item), action_name);
 
   gtk_box_append (GTK_BOX (toolbar), item);
+
+  gtk_action_resolution_clear (&resolution);
 }
 
 static void

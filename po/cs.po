@@ -20,8 +20,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gtk\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/gtk/-/issues/\n"
-"POT-Creation-Date: 2026-10-01 12:32+0000\n"
-"PO-Revision-Date: 2026-10-08 15:42+0200\n"
+"POT-Creation-Date: 2026-10-07 13:31+0000\n"
+"PO-Revision-Date: 2026-10-08 15:38+0200\n"
 "Last-Translator: Daniel Rusek <mail@asciiwolf.com>\n"
 "Language-Team: Czech\n"
 "Language: cs\n"
@@ -94,11 +94,11 @@ msgstr "Nezdařilo se poskytnout obsah jako „%s“"
 msgid "Cannot provide contents as %s"
 msgstr "Nezdařilo se poskytnout obsah jako %s"
 
-#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:474
+#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:482
 msgid "The current backend does not support OpenGL"
 msgstr "Aktuální podpůrná vrstva nepodporuje OpenGL"
 
-#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:1954
+#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:2214
 msgid "Vulkan support disabled via GDK_DISABLE"
 msgstr "Podpora technologie Vulkan je zakázána skrz GDK_DISABLE"
 
@@ -159,24 +159,24 @@ msgstr "„Táhni a upusť“ z jiné aplikace není podporováno."
 msgid "No compatible formats to transfer contents."
 msgstr "Není k dispozici žádný kompatibilní formát pro přenos obsahu."
 
-#: gdk/gdkglcontext.c:434 gdk/x11/gdkglcontext-glx.c:654
+#: gdk/gdkglcontext.c:442 gdk/x11/gdkglcontext-glx.c:656
 msgid "No GL API allowed."
 msgstr "Není povolené žádné GL API."
 
-#: gdk/gdkglcontext.c:457 gdk/win32/gdkglcontext-win32-wgl.c:654
-#: gdk/win32/gdkglcontext-win32-wgl.c:777 gdk/x11/gdkglcontext-glx.c:700
+#: gdk/gdkglcontext.c:465 gdk/win32/gdkglcontext-win32-wgl.c:656
+#: gdk/win32/gdkglcontext-win32-wgl.c:779 gdk/x11/gdkglcontext-glx.c:702
 msgid "Unable to create a GL context"
 msgstr "Nelze vytvořit kontext GL"
 
-#: gdk/gdkglcontext.c:1446
+#: gdk/gdkglcontext.c:1598
 msgid "OpenGL ES API disabled via GDK_DISABLE"
 msgstr "OpenGL ES API je zakázáno skrz GDK_DISABLE"
 
-#: gdk/gdkglcontext.c:1458
+#: gdk/gdkglcontext.c:1610
 msgid "OpenGL API disabled via GDK_DISABLE"
 msgstr "OpenGL API je zakázáno skrz GDK_DISABLE"
 
-#: gdk/gdkglcontext.c:1469
+#: gdk/gdkglcontext.c:1621
 #, c-format
 msgid "Application does not support %s API"
 msgstr "Aplikace nepodporuje API %s"
@@ -184,12 +184,12 @@ msgstr "Aplikace nepodporuje API %s"
 #. translators: This is about OpenGL backend names, like
 #. * "Trying to use X11 GLX, but EGL is already in use"
 #.
-#: gdk/gdkglcontext.c:2270
+#: gdk/gdkglcontext.c:2422
 #, c-format
 msgid "Trying to use %s, but %s is already in use"
 msgstr "Zkouší se použít %s, ale již se používá %s"
 
-#: gdk/gdkglcontext.c:2281
+#: gdk/gdkglcontext.c:2433
 #, c-format
 msgid "Trying to use %s, but it is disabled via GDK_DISABLE"
 msgstr "Zkouší se použít %s, ale je zakázáno skrz GDK_DISABLE"
@@ -777,26 +777,26 @@ msgstr "Selhalo volání IDataObject_GetData (0x%x), vrací se 0x%lx"
 msgid "Failed to transmute DnD data W32 format 0x%x to %p (%s)"
 msgstr "Selhala přeměna dat DnD ve formátu W32 0x%x na %p (%s)"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:584
+#: gdk/win32/gdkglcontext-win32-wgl.c:586
 msgid "No GL implementation is available"
 msgstr "Není k dispozici žádná implementace GL"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:668
+#: gdk/win32/gdkglcontext-win32-wgl.c:670
 #, c-format
 msgid "WGL version %d.%d is too low, need at least %d.%d"
 msgstr "Verze WGL %d.%d je příliš stará, je třeba alespoň %d.%d"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:687
+#: gdk/win32/gdkglcontext-win32-wgl.c:689
 #, c-format
 msgid "GL implementation cannot share GL contexts"
 msgstr "Implementace GL nemůže sdílet kontexty GL"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:846
+#: gdk/win32/gdkglcontext-win32-wgl.c:848
 #, c-format
 msgid "Unsupported pixel format %d set on Window"
 msgstr "Nepodporovaný formát pixelů %d nastaven na Okně"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:855
+#: gdk/win32/gdkglcontext-win32-wgl.c:857
 msgid "No available configurations for the given pixel format"
 msgstr "Není dostupné žádné nastavení pro daný pixelový fotmát"
 
@@ -862,15 +862,15 @@ msgstr "Správa schránky nemůže uchovat výběr."
 msgid "Cannot store clipboard. No clipboard manager is active."
 msgstr "Nelze uchovat schránku. Není aktivní žádná správa schránek."
 
-#: gdk/x11/gdkglcontext-glx.c:820
+#: gdk/x11/gdkglcontext-glx.c:822
 msgid "No GLX configurations available"
 msgstr "Není k dispozici žádná konfigurace GLX"
 
-#: gdk/x11/gdkglcontext-glx.c:907
+#: gdk/x11/gdkglcontext-glx.c:909
 msgid "No GLX configuration with required features found"
 msgstr "Nebyla nazelezna žádná konfigurace GXL s požadovanými vlastnostmi"
 
-#: gdk/x11/gdkglcontext-glx.c:983
+#: gdk/x11/gdkglcontext-glx.c:985
 msgid "GLX is not supported"
 msgstr "GLX není podporováno"
 
@@ -910,7 +910,7 @@ msgstr "OpenGL ES 3.0 není podporováno tímto vykreslováním."
 msgid "OpenGL 3.3 required"
 msgstr "Vyžadováno OpenGL 3.3"
 
-#: gsk/gpu/gskvulkanrenderer.c:164
+#: gsk/gpu/gskvulkanrenderer.c:163
 msgid "Vulkan support disabled during GTK build"
 msgstr "Podpora technologie Vulkan byla zakázána během sestavení GTK"
 
@@ -5162,16 +5162,16 @@ msgstr "(není zapisovatelné)"
 msgid "Defined At"
 msgstr "Definováno v"
 
-#: gtk/inspector/recorder.c:2250
+#: gtk/inspector/recorder.c:2257
 #, c-format
 msgid "Saving RenderNode failed"
 msgstr "Uložení RenderNode selhalo"
 
-#: gtk/inspector/recorder.c:2440
+#: gtk/inspector/recorder.c:2447
 msgid "Frame"
 msgstr "Snímek"
 
-#: gtk/inspector/recorder.c:2463
+#: gtk/inspector/recorder.c:2470
 msgid "<b>Start of Recording</b>"
 msgstr "<b>Začátek záznamu</b>"
 

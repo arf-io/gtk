@@ -84,6 +84,7 @@ static GskDiffResult
 gsk_container_node_keep_func (gconstpointer elem1, gconstpointer elem2, gpointer user_data)
 {
   GskDiffData *data = user_data;
+
   gsk_render_node_diff ((GskRenderNode *) elem1, (GskRenderNode *) elem2, data);
   if (cairo_region_num_rectangles (data->region) > MAX_RECTS_IN_DIFF)
     return GSK_DIFF_ABORTED;
@@ -119,6 +120,7 @@ gsk_container_node_get_diff_settings (void)
                                     gsk_container_node_change_func,
                                     gsk_container_node_change_func);
   gsk_diff_settings_set_allow_abort (settings, TRUE);
+  gsk_diff_settings_set_defer_callbacks (settings, TRUE);
 
   return settings;
 }
@@ -312,7 +314,6 @@ gsk_container_node_new (GskRenderNode **children,
       node->clears_background = gsk_render_node_clears_background (children[0]);
       node->copy_mode = gsk_render_node_get_copy_mode (children[0]);
       node->contains_subsurface_node = gsk_render_node_contains_subsurface_node (children[0]);
-      node->contains_copy_paste_node = gsk_render_node_contains_copy_paste_node (children[0]);
       node->contains_paste_node = gsk_render_node_contains_paste_node (children[0]);
       node->needs_blending = n_children > 1 || gsk_render_node_needs_blending (children[0]);
 
@@ -327,7 +328,6 @@ gsk_container_node_new (GskRenderNode **children,
           node->is_hdr |= gsk_render_node_is_hdr (children[i]);
           node->copy_mode = MAX (node->copy_mode, gsk_render_node_get_copy_mode (children[i]));
           node->contains_subsurface_node |= gsk_render_node_contains_subsurface_node (children[i]);
-          node->contains_copy_paste_node |= gsk_render_node_contains_copy_paste_node (children[i]);
           node->contains_paste_node |= gsk_render_node_contains_paste_node (children[i]);
         }
 
@@ -402,4 +402,3 @@ gsk_container_node_is_disjoint (const GskRenderNode *node)
 
   return self->disjoint;
 }
-

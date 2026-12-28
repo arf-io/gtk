@@ -34,6 +34,8 @@ static const GdkDebugKey gsk_gpu_optimization_keys[] = {
   { "occlusion", GSK_GPU_OPTIMIZE_OCCLUSION_CULLING, "Disable occlusion culling via opaque node tracking" },
   { "repeat",    GSK_GPU_OPTIMIZE_REPEAT,            "Repeat drawing operations instead of using offscreen and GL_REPEAT" },
   { "damage",    GSK_GPU_OPTIMIZE_DAMAGE,            "Redraw the whole bounding box instead of doing fine grained damage tracking" },
+  { "shadow",    GSK_GPU_OPTIMIZE_SHADOW,            "Always use the slow fallback path for shadow nodes" },
+  { "fast-blur", GSK_GPU_OPTIMIZE_FAST_BLUR,         "Don't use downsampling for larger blur radii, sample every pixel instead" },
   { "profile",   GSK_GPU_OPTIMIZE_PROFILE,           "Disable profiling support" },
 };
 
@@ -290,7 +292,7 @@ gsk_gpu_renderer_fallback_render_texture (GskGpuRenderer        *self,
                                    width,
                                    height,
                                    1) ||
-      !(data = g_malloc (layout.size)))
+      !(data = g_try_malloc (layout.size)))
     {
       g_critical ("Image size %zux%zu too large", width, height);
       return NULL;
@@ -447,6 +449,7 @@ gsk_gpu_renderer_render (GskRenderer          *renderer,
 {
   GskGpuRenderer *self = GSK_GPU_RENDERER (renderer);
   GskGpuRendererPrivate *priv = gsk_gpu_renderer_get_instance_private (self);
+  GdkDrawContextFrame *draw_frame;
   GskGpuFrame *frame;
   GskGpuImage *backbuffer;
   cairo_region_t *render_region;
@@ -467,11 +470,11 @@ gsk_gpu_renderer_render (GskRenderer          *renderer,
   frame = gsk_gpu_renderer_get_frame (self);
   scale = gdk_surface_get_scale (gdk_draw_context_get_surface (priv->context));
 
-  gsk_gpu_frame_begin (frame, priv->context, root, region);
+  draw_frame = gsk_gpu_frame_begin (frame, priv->context, root, region);
 
-  backbuffer = GSK_GPU_RENDERER_GET_CLASS (self)->get_backbuffer (self);
+  backbuffer = GSK_GPU_RENDERER_GET_CLASS (self)->get_backbuffer (self, draw_frame);
 
-  render_region = cairo_region_copy (gdk_draw_context_get_render_region (priv->context));
+  render_region = cairo_region_copy (gdk_draw_context_frame_get_damage (draw_frame));
 
   if (!(priv->optimizations & GSK_GPU_OPTIMIZE_DAMAGE))
     {
@@ -485,7 +488,7 @@ gsk_gpu_renderer_render (GskRenderer          *renderer,
   gsk_gpu_frame_render (frame,
                         timestamp,
                         backbuffer,
-                        gdk_draw_context_get_color_state (priv->context),
+                        gdk_draw_context_frame_get_color_state (draw_frame),
                         render_region,
                         root,
                         &GRAPHENE_RECT_INIT (

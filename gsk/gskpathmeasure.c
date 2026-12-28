@@ -141,6 +141,8 @@ gsk_path_measure_ref (GskPathMeasure *self)
   g_return_val_if_fail (self != NULL, NULL);
 
   self->ref_count++;
+  if (G_UNLIKELY (self->ref_count == 0))
+    g_error ("refcount overflow");
 
   return self;
 }
@@ -277,7 +279,7 @@ gsk_path_measure_get_point (GskPathMeasure *self,
       distance -= self->measures[i].length;
     }
 
-  g_assert (0 <= i && i < self->n_contours);
+  g_assert (i < self->n_contours);
 
   distance = CLAMP (distance, 0, self->measures[i].length);
 

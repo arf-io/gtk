@@ -1012,7 +1012,7 @@ add_rect_row (GListStore            *store,
               const graphene_rect_t *rect)
 {
   add_text_row (store, label,
-                       "(%.2f, %.2f) to (%.2f, %.2f) - %.2f x %.2f",
+                       "(%.2f, %.2f) to (%.2f, %.2f) — %.2f x %.2f",
                        rect->origin.x,
                        rect->origin.y,
                        rect->origin.x + rect->size.width,
@@ -1335,7 +1335,14 @@ populate_render_node_properties (GListStore            *store,
       break;
 
     case GSK_BLUR_NODE:
-      add_float_row (store, "Radius", gsk_blur_node_get_radius (node));
+      {
+        const graphene_size_t *sigma = gsk_blur_node_get_blur_radius (node);
+
+        if (sigma->width == sigma->height)
+          add_float_row (store, "Standard deviation", sigma->width);
+        else
+          add_text_row (store, "Standard deviation", "%f %f", sigma->width, sigma->height);
+      }
       break;
 
     case GSK_GL_SHADER_NODE:
@@ -1475,6 +1482,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
         const graphene_matrix_t *matrix = gsk_color_matrix_node_get_color_matrix (node);
         const graphene_vec4_t *offset = gsk_color_matrix_node_get_color_offset (node);
 
+        add_rect_row (store, "Clip", gsk_color_matrix_node_get_clip (node));
         add_snap_row (store, "Snap", gsk_color_matrix_node_get_snap (node));
         add_text_row (store, "Matrix",
                              "% .2f % .2f % .2f % .2f\n"
@@ -1629,6 +1637,8 @@ G_GNUC_END_IGNORE_DEPRECATIONS
         const char *component[] = { "Red", "Green", "Blue", "Alpha" };
         GString *s = g_string_new ("");
 
+        add_rect_row (store, "Clip", gsk_component_transfer_node_get_clip (node));
+        add_snap_row (store, "Snap", gsk_component_transfer_node_get_snap (node));
         for (guint i = 0; i < 4; i++)
           {
             g_string_set_size (s, 0);
@@ -1683,6 +1693,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
         const graphene_point_t *p;
         const GdkColorChannel *channels;
 
+        add_rect_row (store, "Clip", gsk_displacement_node_get_clip (node));
         add_snap_row (store, "Snap", gsk_displacement_node_get_snap (node));
 
         s = gsk_displacement_node_get_max (node);
@@ -1703,6 +1714,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
         const float *k;
         char *tmp;
 
+        add_rect_row (store, "Clip", gsk_arithmetic_node_get_clip (node));
         add_snap_row (store, "Snap", gsk_arithmetic_node_get_snap (node));
         k = gsk_arithmetic_node_get_factors (node);
         tmp = g_strdup_printf ("%f %f %f %f", k[0], k[1], k[2], k[3]);
@@ -1852,7 +1864,7 @@ key_event_string (GdkEvent *event)
 
   keyval = gdk_key_event_get_keyval (event);
   c = gdk_keyval_to_unicode (keyval);
-  if (c)
+  if (c && g_unichar_isgraph (c))
     {
       g_unichar_to_utf8 (c, buf);
       return g_strdup (buf);
@@ -2377,7 +2389,7 @@ get_event_summary (GdkEvent *event)
       {
         char *tmp, *ret;
         tmp = key_event_string (event);
-        ret = g_strdup_printf ("%s %s\n", name, tmp);
+        ret = g_strdup_printf ("%s %s", name, tmp);
         g_free (tmp);
         return ret;
       }

@@ -240,10 +240,15 @@ Possible values for the mode property are:
 
 | property | syntax           | default                | printed     |
 | -------- | ---------------- | ---------------------- | ----------- |
-| blur     | `<number>`       | 1                      | non-default |
+| blur     | `<number>`       | 1                      | never       |
 | child    | `<node>`         | color { }              | always      |
+| radius   | `<number>{1,2}`  | 0.5                    | always      |
 
 Creates a node like `gsk_blur_node_new()` with the given properties.
+
+The "blur" property is a deprecated way to specify the blur radius
+using units of doubles of the std deviation. Use the "radius" property
+instead.
 
 ### border
 
@@ -306,14 +311,14 @@ people to change it.
 | property | syntax           | default                | printed     |
 | -------- | ---------------- | ---------------------- | ----------- |
 | child    | `<node>`         | color { }              | always      |
-| bounds   | `<rect>`         | *see below*            | always      |
+| clip     | `<rect>`         | *see below*            | always      |
 | snap     | `<snap>`         | none                   | non-default |
 | matrix   | `<transform>`    | none                   | non-default |
 | offset   | `<number>{4}`    | 0 0 0 0                | non-default |
 
 Creates a node like `gsk_color_matrix_node_new()` with the given properties.
 
-The bounds will be set to the child's bounds if unspecified for backwards
+The clip will be set to the child's bounds if unspecified for backwards
 compatibility reasons.
 
 The matrix property accepts a <transform> for compatibility purposes, but you
@@ -326,6 +331,7 @@ matrix3d() production to specify all 16 values individually.
 | property    | syntax           | default                | printed     |
 | ----------- | ---------------- | ---------------------- | ----------- |
 | child       | `<node>`         | color { }              | always      |
+| clip        | `<rect>`         | *see below*            | always      |
 | red         | `<transfer>`     | none                   | non-default |
 | green       | `<transfer>`     | none                   | non-default |
 | blue        | `<transfer>`     | none                   | non-default |
@@ -333,6 +339,9 @@ matrix3d() production to specify all 16 values individually.
 | color-state | `<color-state>`  | srgb                   | non-default |
 
 Creates a node like `gsk_component_transfer_node_new()` with the given properties.
+
+The clip will be set to the child's bounds if unspecified for backwards
+compatibility reasons.
 
 Possible values for the transfer properties are:
 
@@ -346,7 +355,7 @@ Possible values for the transfer properties are:
 | bounds            | `<rect>`          | 50             | always      |
 | snap              | `<snap>`          | none           | non-default |
 | center            | `<point>`         | 25, 25         | always      |
-| rotation          | `<number>`        | 0              | always      |
+| rotation          | `<number>`        | 0              | non-default |
 | stops             | `<color-stops>`   | 0 #AF0, 1 #F0C | always      |
 | interpolation     | `<color-state>`   | srgb           | non-default |
 | hue-interpolation | `<hue-interp>`    | shorter        | non-default |
@@ -419,7 +428,7 @@ Creates a node like `gsk_debug_node_new()` with the given properties.
 
 | property     | syntax           | default                | printed     |
 | ------------ | ---------------- | ---------------------- | ----------- |
-| bounds       | `<rect>`         | 50                     | always      |
+| clip         | `<rect>`         | 50                     | always      |
 | snap         | `<snap>`         | none                   | non-default |
 | child        | `<node>`         | color { }              | always      |
 | displacement | `<node>`         | color { }              | always      |
@@ -485,10 +494,10 @@ Creates a node like `gsk_inset_shadow_node_new()` with the given properties.
 
 ### isolation
 
-| property | syntax           | default                | printed     |
-| -------- | ---------------- | ---------------------- | ----------- |
-| child    | `<node>`         | color { }              | always      |
-| message  | `<isolations>`   | all                    | non-default |
+| property  | syntax           | default                | printed     |
+| --------- | ---------------- | ---------------------- | ----------- |
+| child     | `<node>`         | color { }              | always      |
+| isolation | `<isolations>`   | all                    | non-default |
 
 Creates a node like `gsk_isolation_node_new()` with the given properties.
 
@@ -774,7 +783,7 @@ The default texture is a 10x10 checkerboard, just like for texture.
 
 Possible values for the filter property are:
 
-    filter: linear | nearest | trilinear
+    filter: linear | nearest | trilinear | bicubic
 
 ### transform
 

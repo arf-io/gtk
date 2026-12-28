@@ -26,7 +26,7 @@
 
 #include "gtkwidget.h"
 
-#include "gtkactionmuxerprivate.h"
+#include "gtkactiontreeprivate.h"
 #include "gtkatcontextprivate.h"
 #include "gtkborder.h"
 #include "gtkcsstypesprivate.h"
@@ -44,6 +44,22 @@ G_BEGIN_DECLS
 typedef gboolean (*GtkSurfaceTransformChangedCallback) (GtkWidget               *widget,
                                                         const graphene_matrix_t *surface_transform,
                                                         gpointer                 user_data);
+
+typedef struct _GtkAccessibleChildIndex GtkAccessibleChildIndex;
+typedef struct _GtkWidgetAction GtkWidgetAction;
+
+struct _GtkWidgetAction
+{
+  char  *name;
+  GType  owner;
+  guint  slot;
+
+  const GVariantType          *parameter_type;
+  GtkWidgetActionActivateFunc  activate;
+
+  const GVariantType *state_type;
+  GParamSpec         *pspec;
+};
 
 #define GTK_STATE_FLAGS_BITS 15
 
@@ -82,6 +98,9 @@ struct _GtkWidgetPrivate
   guint child_visible         : 1;
   guint can_target            : 1;
   guint limit_events          : 1;
+
+  /* Number of compressed action nodes at or below this widget. */
+  guint action_subtree_count;
 
   /* Queue-resize related flags */
   guint resize_queued         : 1; /* queue_resize() has been called but no get_preferred_size() yet */
@@ -153,6 +172,8 @@ struct _GtkWidgetPrivate
 
   /* The widget's allocated size */
   GskTransform *allocated_transform;
+  int allocated_x;
+  int allocated_y;
   int allocated_width;
   int allocated_height;
   int allocated_baseline;
@@ -182,10 +203,16 @@ struct _GtkWidgetPrivate
   GtkWidget *first_child;
   GtkWidget *last_child;
 
+  /* a11y child indexing */
+  GtkAccessibleChildIndex *accessible_child_index;
+  guint accessible_child_index_version;
+  guint accessible_child_index_busy : 1;
+  guint accessible_child_index_disabled : 1;
+
   /* only created on-demand */
   GtkListListModel *children_observer;
   GtkListListModel *controller_observer;
-  GtkActionMuxer *muxer;
+  GtkActionNode *action_node;
 
   GtkWidget *focus_child;
 
@@ -213,7 +240,9 @@ struct _GtkWidgetClassPrivate
   GtkWidgetTemplate *template;
   GListStore *shortcuts;
   GType layout_manager_type;
-  GtkWidgetAction *actions;
+  GPtrArray *actions;
+  GHashTable *action_index;
+  guint n_action_slots;
   GtkAccessibleRole accessible_role;
   guint activate_signal;
   GQuark css_name;
@@ -264,9 +293,7 @@ void              gtk_widget_system_setting_changed        (GtkWidget           
 void              gtk_system_setting_changed               (GdkDisplay          *display,
                                                             GtkSystemSetting     setting);
 
-void              _gtk_widget_update_parent_muxer          (GtkWidget    *widget);
-GtkActionMuxer *  _gtk_widget_get_action_muxer             (GtkWidget    *widget,
-                                                            gboolean      create);
+void              _gtk_widget_update_action_tree           (GtkWidget *widget);
 
 gboolean          gtk_widget_has_tick_callback             (GtkWidget *widget);
 

@@ -1,4 +1,4 @@
-/*  Copyright 2023 Red Hat, Inc.
+/*  Copyright 2026 Benjamin Otte
  *
  * GTK is free software; you can redistribute it and/or modify it
  * under the terms of the GNU Lesser General Public License as
@@ -13,41 +13,40 @@
  * You should have received a copy of the GNU Lesser General Public
  * License along with GTK; see the file COPYING.  If not,
  * see <http://www.gnu.org/licenses/>.
- *
- * Author: Matthias Clasen
  */
 
 #include "config.h"
 
-#include <stdlib.h>
-#include <string.h>
-#include <errno.h>
-
 #include <glib/gi18n-lib.h>
-#include <glib/gprintf.h>
-#include <glib/gstdio.h>
 #include <gtk/gtk.h>
-#include "gtk-rendernode-tool.h"
+#include "gtk-tool-utils.h"
 
-static void G_GNUC_NORETURN
-usage (void)
+#include "rntcontext.h"
+#include "rntfilter.h"
+
+static void
+list_filters (void)
 {
-  g_print (_("Usage:\n"
-             "  gtk4-rendernode-tool [COMMAND] [OPTION…] FILE\n"
-             "\n"
-             "Perform various tasks on GTK render nodes.\n"
-             "\n"
-             "Commands:\n"
-             "  benchmark    Benchmark rendering of a node\n"
-             "  compare      Compare nodes or images\n"
-             "  convert      Convert into nodes\n"
-             "  extract      Extract data urls\n"
-             "  info         Provide information about the node\n"
-             "  match        Match pattern in the node\n"
-             "  show         Show the node\n"
-             "  render       Take a screenshot of the node\n"
-             "\n"));
-  exit (0);
+  gsize i;
+  int name_len;
+
+  name_len = 0;
+  for (i = 0; i < rnt_filter_n_filters (); i++)
+    {
+      const RntFilter *filter = rnt_filter_get (i);
+
+      name_len = MAX (name_len, strlen (rnt_filter_get_name (filter)));
+    }
+
+  for (i = 0; i < rnt_filter_n_filters (); i++)
+    {
+      const RntFilter *filter = rnt_filter_get (i);
+
+      g_print ("%*s\t%s\n",
+               name_len,
+               rnt_filter_get_name (filter),
+               rnt_filter_get_description (filter));
+    }
 }
 
 static GLogWriterOutput
@@ -95,41 +94,86 @@ log_writer_func (GLogLevelFlags   level,
 int
 main (int argc, const char *argv[])
 {
+  gtk_init_check ();
+  GOptionContext *context;
+  char **filenames = NULL;
+  gboolean list = FALSE;
+  const GOptionEntry entries[] = {
+    { "list", 0, 0, G_OPTION_ARG_NONE, &list, N_("list all filters and exit"), NULL },
+    { G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &filenames, NULL, N_("FILE…") },
+    { NULL, }
+  };
+  char **argv_part;
+  gsize argc_part;
+  GskRenderNode *node;
+  GError *error = NULL;
+  RntContext *ctx;
+  int result;
+
   g_set_prgname ("gtk-rendernode-tool");
 
   g_log_set_writer_func (log_writer_func, NULL, NULL);
 
+  ctx = rnt_context_new (NULL, NULL, NULL, NULL);
+
+  context = g_option_context_new (NULL);
+  g_option_context_set_translation_domain (context, GETTEXT_PACKAGE);
+  g_option_context_set_main_group (context, rnt_context_create_option_group (ctx));
+  g_option_context_add_main_entries (context, entries, NULL);
+  g_option_context_set_summary (context, _("Filter a node file and print the result."));
+
   gtk_init_check ();
 
-  if (argc < 2)
-    usage ();
+  argv_part = rnt_filter_argv (argc, argv);
+  argc_part = g_strv_length (argv_part);
 
-  if (strcmp (argv[1], "--help") == 0)
-    usage ();
+  if (!g_option_context_parse (context, (int[1]) { argc_part }, &argv_part, &error))
+    {
+      g_printerr ("%s\n", error->message);
+      g_error_free (error);
+      exit (1);
+    }
+  g_strfreev (argv_part);
+  argv += argc_part;
+  argc -= argc_part;
 
-  argv++;
-  argc--;
+  g_option_context_free (context);
 
-  if (strcmp (argv[0], "show") == 0)
-    do_show (&argc, &argv);
-  else if (strcmp (argv[0], "render") == 0)
-    do_render (&argc, &argv);
-  else if (strcmp (argv[0], "info") == 0)
-    do_info (&argc, &argv);
-  else if (strcmp (argv[0], "benchmark") == 0)
-    do_benchmark (&argc, &argv);
-  else if (strcmp (argv[0], "compare") == 0)
-    do_compare (&argc, &argv);
-  else if (strcmp (argv[0], "extract") == 0)
-    do_extract (&argc, &argv);
-  else if (strcmp (argv[0], "convert") == 0)
-    do_convert (&argc, &argv);
-  else if (strcmp (argv[0], "filter") == 0)
-    do_filter (&argc, &argv);
-  else if (strcmp (argv[0], "match") == 0)
-    do_match (&argc, &argv);
+  if (list)
+    {
+      list_filters ();
+      exit (0);
+    }
+
+  if (filenames == NULL || filenames[0] == NULL)
+    {
+      node = gsk_render_node_ref (rnt_context_get_null_node (ctx));
+    }
   else
-    usage ();
+    {
+      if (g_strv_length (filenames) > 1)
+        {
+          gsize i;
 
-  return 0;
+          for (i = g_strv_length (filenames) - 1; i > 0; i--)
+            {
+              node = rnt_context_load_node_for_cmdline_arg (ctx, filenames[i]);
+              rnt_context_push_node (ctx, node);
+            }
+        }
+
+      node = rnt_context_load_node_for_cmdline_arg (ctx, filenames[0]);
+    }
+
+  node = rnt_context_run (ctx, node, argc, argv);
+
+  gtk_tool_run ();
+
+  result = rnt_context_get_failed (ctx) ? EXIT_FAILURE : EXIT_SUCCESS;
+
+  rnt_context_free (ctx);
+  g_strfreev (filenames);
+  g_clear_pointer (&node, gsk_render_node_unref);
+
+  return result;
 }

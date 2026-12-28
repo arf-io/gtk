@@ -31,8 +31,10 @@
 #include "gskpangoprivate.h"
 #include "gsk/gskarithmeticnodeprivate.h"
 #include "gsk/gskblendnodeprivate.h"
+#include "gsk/gskblurnodeprivate.h"
 #include "gsk/gskcolormatrixnodeprivate.h"
 #include "gsk/gskcolornodeprivate.h"
+#include "gsk/gskcomponenttransferprivate.h"
 #include "gsk/gskcomponenttransfernodeprivate.h"
 #include "gsk/gskdisplacementnodeprivate.h"
 #include "gsk/gskisolationnodeprivate.h"
@@ -67,7 +69,6 @@
 #include "gtksvghrefprivate.h"
 #include "gtksvgtextdecorationprivate.h"
 #include "gtksvgpathutilsprivate.h"
-#include "gtksvgcolorutilsprivate.h"
 #include "gtksvgpangoutilsprivate.h"
 #include "gtksvglocationprivate.h"
 #include "gtksvgerrorprivate.h"
@@ -78,12 +79,12 @@
 #include "gtksvgcolorstopprivate.h"
 #include "gtksvgelementinternal.h"
 #include "gtksvgparserprivate.h"
+#include "gtksvgtextprivate.h"
 
 #include <stdint.h>
 
 #include "gdk/gdkrgbaprivate.h"
 
-#include <hb-ot.h>
 
 typedef enum
 {
@@ -184,26 +185,6 @@ svg_composite_operator_to_gsk (CompositeOperator op)
     }
 }
 
-static gboolean
-svg_writing_mode_is_vertical (WritingMode mode)
-{
-  const gboolean is_vertical[] = {
-    FALSE, TRUE, TRUE,
-    FALSE, FALSE, FALSE, FALSE, TRUE, TRUE
-  };
-
-  return is_vertical[mode];
-}
-
-static PangoFontMap *
-get_fontmap (GtkSvg *svg)
-{
-  if (svg->fontmap)
-    return svg->fontmap;
-  else
-    return pango_cairo_font_map_get_default ();
-}
-
 /* {{{ Gradients */
 
 static void
@@ -301,43 +282,6 @@ apply_transform (GskRenderNode *node,
     }
   else
     return gsk_render_node_ref (node);
-}
-
-/* }}} */
-/* {{{ Text */
-
-static char *
-text_chomp (const char *in,
-            XmlSpace    space,
-            gboolean   *lastwasspace)
-{
-  size_t len = strlen (in);
-  GString *str = g_string_sized_new (len);
-
-  for (size_t i = 0; i < len; i++)
-    {
-      if (in[i] == '\r')
-        {
-          if (in[i+1] == '\n')
-            i++;
-        }
-
-      if (in[i] == '\r' || in[i] == '\n' ||
-          (space == XML_SPACE_DEFAULT && (in[i] == '\t' || in[i] == ' ')))
-        {
-          if (!*lastwasspace)
-            {
-              g_string_append_c (str, ' ');
-              *lastwasspace = TRUE;
-            }
-          continue;
-        }
-
-      g_string_append_c (str, in[i]);
-      *lastwasspace = FALSE;
-    }
-
-  return g_string_free_and_steal (str);
 }
 
 /* }}} */
@@ -501,35 +445,35 @@ context_get_host_transform (PaintContext *context)
   return transform;
 }
 
-static void push_group   (SvgElement   *shape,
-                          PaintContext *context);
-static void pop_group    (SvgElement   *shape,
-                          PaintContext *context);
-static void paint_shape  (SvgElement   *shape,
-                          PaintContext *context);
-static void fill_shape   (SvgElement   *shape,
-                          GskPath      *path,
-                          SvgValue     *paint,
-                          double        opacity,
-                          PaintContext *context);
-static void render_shape (SvgElement   *shape,
-                          PaintContext *context);
+static void push_group   (SvgElement     *shape,
+                          PaintContext   *context);
+static void pop_group    (SvgElement     *shape,
+                          PaintContext   *context);
+static void paint_shape  (SvgElement     *shape,
+                          PaintContext   *context);
+static void fill_rect    (GskRoundedRect *rect,
+                          SvgValue       *paint,
+                          double          opacity,
+                          PaintContext   *context);
+static void render_shape (SvgElement     *shape,
+                          PaintContext   *context);
 
 /* {{{ Filters */
 
 static GskRenderNode *
 apply_alpha_only (GskRenderNode *child)
 {
-  GskComponentTransfer *zero;
-  GskComponentTransfer *identity;
+  graphene_matrix_t m;
   GskRenderNode *node;
 
-  zero = gsk_component_transfer_new_linear (0, 0);
-  identity = gsk_component_transfer_new_identity ();
-  node = gsk_component_transfer_node_new (child, zero, zero, zero, identity);
-  gsk_component_transfer_free (identity);
-  gsk_component_transfer_free (zero);
+  graphene_matrix_init_from_float (&m, (const float []) {
+                                     0, 0, 0, 0,
+                                     0, 0, 0, 0,
+                                     0, 0, 0, 0,
+                                     0, 0, 0, 1
+                                   });
 
+  node = gsk_color_matrix_node_new (child, &m, graphene_vec4_zero ());
   gsk_render_node_unref (child);
 
   return node;
@@ -577,6 +521,8 @@ static FilterResult *
 filter_result_ref (FilterResult *res)
 {
   res->ref_count++;
+  if (G_UNLIKELY (res->ref_count == 0))
+    g_error ("refcount overflow");
   return res;
 }
 
@@ -632,8 +578,7 @@ get_input_for_ref (SvgValue              *in,
     case FILTER_REF_FILL_PAINT:
     case FILTER_REF_STROKE_PAINT:
       {
-        GskPath *path;
-        GskPathBuilder *builder;
+        GskRoundedRect rect;
         SvgValue *paint;
         double opacity;
 
@@ -648,12 +593,10 @@ get_input_for_ref (SvgValue              *in,
             opacity = svg_number_get (svg_element_get_current_value (shape, SVG_PROPERTY_STROKE_OPACITY), 1);
           }
 
-        builder = gsk_path_builder_new ();
-        gsk_path_builder_add_rect (builder, subregion);
-        path = gsk_path_builder_free_to_path (builder);
+        gsk_rounded_rect_init_from_rect (&rect, subregion, 0);
 
         gtk_snapshot_push_collect (context->snapshot);
-        fill_shape (shape, path, paint, opacity, context);
+        fill_rect (&rect, paint, opacity, context);
         node = gtk_snapshot_pop_collect (context->snapshot);
 
         if (!node)
@@ -662,7 +605,6 @@ get_input_for_ref (SvgValue              *in,
         res = filter_result_new (node, subregion);
 
         gsk_render_node_unref (node);
-        gsk_path_unref (path);
         return res;
       }
     default:
@@ -869,6 +811,54 @@ determine_filter_subregion (SvgFilter             *f,
   return gsk_rect_intersection (filter_region, subregion, subregion);
 }
 
+static gboolean
+filter_source_needs_padding (SvgElement *filter)
+{
+  for (unsigned int i = 0; i < filter->filters->len; i++)
+    {
+      SvgFilter *f = g_ptr_array_index (filter->filters, i);
+      GskComponentTransfer *t;
+      float a;
+
+      switch (svg_filter_get_filter_type (f))
+        {
+        case SVG_FILTER_BLUR:
+        case SVG_FILTER_MERGE:
+        case SVG_FILTER_MERGE_NODE:
+        case SVG_FILTER_COMPONENT_TRANSFER:
+        case SVG_FILTER_FUNC_R:
+        case SVG_FILTER_FUNC_G:
+        case SVG_FILTER_FUNC_B:
+          continue;
+
+        case SVG_FILTER_FUNC_A:
+          t = svg_filter_get_component_transfer (f);
+          a = gsk_component_transfer_apply (t, 0);
+          gsk_component_transfer_free (t);
+
+          if (a == 0)
+            continue;
+          else
+            return TRUE;
+
+        case SVG_FILTER_FLOOD:
+        case SVG_FILTER_BLEND:
+        case SVG_FILTER_COLOR_MATRIX:
+        case SVG_FILTER_COMPOSITE:
+        case SVG_FILTER_OFFSET:
+        case SVG_FILTER_DISPLACEMENT:
+        case SVG_FILTER_TILE:
+        case SVG_FILTER_IMAGE:
+        case SVG_FILTER_DROPSHADOW:
+        case SVG_FILTER_TURBULENCE:
+        default:
+          return TRUE;
+        }
+    }
+
+  return FALSE;
+}
+
 static GskRenderNode *
 apply_filter_tree (SvgElement    *shape,
                    SvgElement    *filter,
@@ -878,7 +868,7 @@ apply_filter_tree (SvgElement    *shape,
   graphene_rect_t filter_region;
   GHashTable *results;
   graphene_rect_t bounds, rect;
-  GdkColorState *color_state;
+  GdkColorState *filter_color_state;
 
   if (filter->filters->len == 0)
     return empty_node ();
@@ -909,7 +899,8 @@ apply_filter_tree (SvgElement    *shape,
   if (!gsk_rect_intersection (&filter_region, &source->bounds, &rect))
     return empty_node ();
 
-  if (!gsk_rect_equal (&filter_region, &rect))
+  if (!gsk_rect_equal (&filter_region, &rect) &&
+      filter_source_needs_padding (filter))
     {
       GskRenderNode *pad, *padded;
 
@@ -922,16 +913,25 @@ apply_filter_tree (SvgElement    *shape,
   else
     g_hash_table_insert (results, (gpointer) "", filter_result_new (source, NULL));
 
-  if (svg_enum_get (filter->current[SVG_PROPERTY_COLOR_INTERPOLATION_FILTERS]) == COLOR_INTERPOLATION_LINEAR)
-    color_state = GDK_COLOR_STATE_SRGB_LINEAR;
+  if (svg_enum_get (filter->current[SVG_PROPERTY_FE_COLOR_INTERPOLATION]) == COLOR_INTERPOLATION_LINEAR)
+    filter_color_state = GDK_COLOR_STATE_SRGB_LINEAR;
   else
-    color_state = GDK_COLOR_STATE_SRGB;
+    filter_color_state = GDK_COLOR_STATE_SRGB;
 
   for (unsigned int i = 0; i < filter->filters->len; i++)
     {
       SvgFilter *f = g_ptr_array_index (filter->filters, i);
       graphene_rect_t subregion;
       GskRenderNode *result = NULL;
+      GdkColorState *color_state = filter_color_state;
+
+      if (svg_filter_is_specified (f, SVG_PROPERTY_FE_COLOR_INTERPOLATION))
+        {
+          if (svg_enum_get (svg_filter_get_current_value (f, SVG_PROPERTY_FE_COLOR_INTERPOLATION)) == COLOR_INTERPOLATION_LINEAR)
+            color_state = GDK_COLOR_STATE_SRGB_LINEAR;
+          else if (svg_enum_get (svg_filter_get_current_value (f, SVG_PROPERTY_FE_COLOR_INTERPOLATION)) == COLOR_INTERPOLATION_SRGB)
+            color_state = GDK_COLOR_STATE_SRGB;
+        }
 
       if (!determine_filter_subregion (f, filter, i, &bounds, context->viewport, &filter_region, results, &subregion))
         {
@@ -976,7 +976,7 @@ apply_filter_tree (SvgElement    *shape,
         case SVG_FILTER_BLUR:
           {
             FilterResult *in;
-            double std_dev;
+            graphene_size_t sigma;
             EdgeMode edge_mode;
             GskRenderNode *child;
             SvgValue *num;
@@ -987,20 +987,22 @@ apply_filter_tree (SvgElement    *shape,
             switch (svg_numbers_get_length (num))
               {
               case 2:
-                if (svg_numbers_get (num, 0, 1) != svg_numbers_get (num, 1, 1))
-                  gtk_svg_rendering_error (context->svg,
-                                           "Separate x/y values for stdDeviation not supported");
-                G_GNUC_FALLTHROUGH;
+                sigma.width = svg_numbers_get (num, 0, 1);
+                sigma.height = svg_numbers_get (num, 1, 1);
+                break;
               case 1:
-                std_dev = svg_numbers_get (num, 0, 1);
+                sigma.width = sigma.height = svg_numbers_get (num, 0, 1);
                 break;
               default:
-                std_dev = 0;
+                sigma.width = sigma.height = 0;
                 break;
               }
 
             if (svg_enum_get (filter->current[SVG_PROPERTY_CONTENT_UNITS]) == COORD_UNITS_OBJECT_BOUNDING_BOX)
-              std_dev *= normalized_diagonal (&bounds);
+              {
+                sigma.width *= bounds.size.width;
+                sigma.height *= bounds.size.height;
+              }
 
             edge_mode = svg_enum_get (svg_filter_get_current_value (f, SVG_PROPERTY_FE_BLUR_EDGE_MODE));
 
@@ -1018,14 +1020,14 @@ apply_filter_tree (SvgElement    *shape,
              default:
                g_assert_not_reached ();
              }
-             if (std_dev < 0)
+             if (sigma.width < 0 || sigma.height < 0)
                {
                  gtk_svg_rendering_error (context->svg, "stdDeviation < 0");
                  result = gsk_render_node_ref (child);
                }
              else
                {
-                 result = gsk_blur_node_new (child, 2 * std_dev);
+                 result = gsk_blur_node_new2 (child, &sigma);
                }
              gsk_render_node_unref (child);
              filter_result_unref (in);
@@ -1244,7 +1246,11 @@ apply_filter_tree (SvgElement    *shape,
                   }
               }
 
-            result = gsk_component_transfer_node_new2 (in->node, color_state, r, g, b, a);
+            result = gsk_component_transfer_node_new2 (&in->node->bounds,
+                                                       GSK_RECT_SNAP_NONE,
+                                                       in->node,
+                                                       color_state,
+                                                       r, g, b, a);
 
             gsk_component_transfer_free (r);
             gsk_component_transfer_free (g);
@@ -1275,12 +1281,13 @@ apply_filter_tree (SvgElement    *shape,
             node = skip_debug_node (in->node);
             if (gsk_render_node_get_node_type (node) == GSK_COLOR_NODE)
               {
-                const GdkColor *color = gsk_color_node_get_gdk_color (node);
-                GdkColor new_color;
+                GdkColor color;
 
-                color_apply_color_matrix (color, color_state, &matrix, &offset,  &new_color);
-                result = gsk_color_node_new2 (&new_color, &node->bounds, GSK_RECT_SNAP_NONE);
-                gdk_color_finish (&new_color);
+                gdk_color_apply_color_matrix (&color,
+                                              color_state, &matrix, &offset,
+                                              gsk_color_node_get_gdk_color (node));
+                result = gsk_color_node_new2 (&color, &node->bounds, GSK_RECT_SNAP_NONE);
+                gdk_color_finish (&color);
               }
             else
               result = gsk_color_matrix_node_new2 (&in->node->bounds, GSK_RECT_SNAP_NONE, in->node, color_state, &matrix, &offset);
@@ -1966,32 +1973,52 @@ push_group (SvgElement   *shape,
           if (svg_transform_is_none (ctf) &&
               svg_enum_get (svg_element_get_current_value (clip_shape, SVG_PROPERTY_CONTENT_UNITS)) == COORD_UNITS_USER_SPACE_ON_USE &&
               child != NULL && child->next_sibling == NULL &&
-              (child->type == SVG_ELEMENT_PATH || child->type == SVG_ELEMENT_RECT || child->type == SVG_ELEMENT_CIRCLE) &&
+              (child->type == SVG_ELEMENT_PATH || child->type == SVG_ELEMENT_RECT || child->type == SVG_ELEMENT_CIRCLE || child->type == SVG_ELEMENT_ELLIPSE) &&
               svg_enum_get (svg_element_get_current_value (child, SVG_PROPERTY_VISIBILITY)) != VISIBILITY_HIDDEN &&
               svg_enum_get (svg_element_get_current_value (child, SVG_PROPERTY_DISPLAY)) != DISPLAY_NONE &&
               svg_clip_get_kind (svg_element_get_current_value (child, SVG_PROPERTY_CLIP_PATH)) == CLIP_NONE &&
               svg_transform_is_none (svg_element_get_current_value (child, SVG_PROPERTY_TRANSFORM)))
             {
-              GskPath *path;
+              GskRoundedRect rect;
 
-              path = svg_element_get_current_path (child, context->viewport);
-
-              if (context->picking.picking)
+              if (svg_element_get_current_rect (child, context->viewport, &rect))
                 {
-                  if (!gsk_path_in_fill (path, &context->picking.p, GSK_FILL_RULE_WINDING))
+                  if (context->picking.picking)
                     {
-                      if (!context->picking.done)
-                        context->picking.clipped = shape;
+                      if (!gsk_rounded_rect_contains_point (&rect, &context->picking.p))
+                        {
+                          if (!context->picking.done)
+                            context->picking.clipped = shape;
+                        }
                     }
+    #ifdef DEBUG
+                  if (strstr (g_getenv ("SVG_DEBUG") ?:"", "nodes"))
+                    gtk_snapshot_push_debug (context->snapshot, "clip for clip");
+    #endif
+                  gtk_snapshot_push_rounded_clip (context->snapshot, &rect);
                 }
+              else
+                {
+                  GskPath *path;
 
-#ifdef DEBUG
-              if (strstr (g_getenv ("SVG_DEBUG") ?:"", "nodes"))
-                gtk_snapshot_push_debug (context->snapshot, "fill or clip for clip");
-#endif
-              svg_snapshot_push_fill (context->snapshot, path, GSK_FILL_RULE_WINDING);
+                  path = svg_element_get_current_path (child, context->viewport);
 
-              gsk_path_unref (path);
+                  if (context->picking.picking)
+                    {
+                      if (!gsk_path_in_fill (path, &context->picking.p, GSK_FILL_RULE_WINDING))
+                        {
+                          if (!context->picking.done)
+                            context->picking.clipped = shape;
+                        }
+                    }
+    #ifdef DEBUG
+                  if (strstr (g_getenv ("SVG_DEBUG") ?:"", "nodes"))
+                    gtk_snapshot_push_debug (context->snapshot, "fill for clip");
+    #endif
+                  svg_snapshot_push_fill (context->snapshot, path, GSK_FILL_RULE_WINDING);
+
+                  gsk_path_unref (path);
+                }
             }
           else
             {
@@ -2103,6 +2130,7 @@ push_group (SvgElement   *shape,
     {
       SvgElement *mask_shape = svg_mask_get_shape (mask);
       gboolean has_clip = FALSE;
+      GskRenderNode *mask_child, *color_node;
 
       push_op (context, MASKING);
 
@@ -2110,7 +2138,7 @@ push_group (SvgElement   *shape,
       if (strstr (g_getenv ("SVG_DEBUG") ?:"", "nodes"))
         gtk_snapshot_push_debug (context->snapshot, "mask for masking");
 #endif
-      gtk_snapshot_push_mask (context->snapshot, svg_enum_get (svg_element_get_current_value (mask_shape, SVG_PROPERTY_MASK_TYPE)));
+      gtk_snapshot_push_collect (context->snapshot);
 
       if (svg_element_is_specified (mask_shape, SVG_PROPERTY_X) ||
           svg_element_is_specified (mask_shape, SVG_PROPERTY_Y) ||
@@ -2174,8 +2202,57 @@ push_group (SvgElement   *shape,
       if (has_clip)
         gtk_snapshot_pop (context->snapshot);
 
+      mask_child = gtk_snapshot_pop_collect (context->snapshot);
+      color_node = NULL;
+
+      /* Optimize the case of mask that is just a color.
+       * These happen quite a bit in inkscape svg, and by recognizing
+       * them and turning them into a clip we can avoid offscreens
+       * in the renderer.
+       */
+      if (mask_child)
+        {
+          if (gsk_render_node_get_node_type (mask_child) == GSK_COLOR_NODE)
+            {
+              color_node = mask_child;
+            }
+          else if (gsk_render_node_get_node_type (mask_child) == GSK_TRANSFORM_NODE)
+            {
+              GskRenderNode *child = gsk_transform_node_get_child (mask_child);
+              GskTransform *transform = gsk_transform_node_get_transform (mask_child);
+
+              if (gsk_render_node_get_node_type (child) == GSK_COLOR_NODE &&
+                  gsk_transform_get_category (transform) >= GSK_TRANSFORM_CATEGORY_2D_TRANSLATE)
+                color_node = child;
+            }
+        }
+
+      if (color_node)
+        {
+          float color[4];
+
+          gdk_color_to_float (gsk_color_node_get_gdk_color (color_node),
+                              GDK_COLOR_STATE_SRGB_LINEAR,
+                              color);
+
+          if (color[0] == 1 && color[1] == 1 && color[2] == 1)
+            {
+              gtk_snapshot_push_clip (context->snapshot, &mask_child->bounds);
+              gtk_snapshot_push_opacity (context->snapshot, color[3]);
+              goto masking_done;
+            }
+        }
+
+      gtk_snapshot_push_debug (context->snapshot, "mask for masking");
+      gtk_snapshot_push_mask (context->snapshot, svg_enum_get (svg_element_get_current_value (mask_shape, SVG_PROPERTY_MASK_TYPE)));
+      if (mask_child)
+        {
+          gtk_snapshot_append_node (context->snapshot, mask_child);
+          gsk_render_node_unref (mask_child);
+        }
       gtk_snapshot_pop (context->snapshot);
 
+  masking_done:
       pop_op (context);
     }
 
@@ -2230,6 +2307,7 @@ pop_group (SvgElement   *shape,
       svg_mask_get_shape (mask) != NULL &&
       context->op != CLIPPING)
     {
+      gtk_snapshot_pop (context->snapshot);
       gtk_snapshot_pop (context->snapshot);
 #ifdef DEBUG
       if (strstr (g_getenv ("SVG_DEBUG") ?:"", "nodes"))
@@ -2691,8 +2769,8 @@ paint_radial_gradient (SvgElement            *gradient,
   /* If the gradient transform is singular, we might end up with
    * nans or infs in the bounds :(
    */
-  if (!isnormal (gradient_bounds.size.width) ||
-      !isnormal (gradient_bounds.size.height))
+  if (!isfinite (gradient_bounds.size.width) ||
+      !isfinite (gradient_bounds.size.height))
     {
       GskRenderNode *node = gsk_container_node_new (NULL, 0);
       gtk_snapshot_append_node (context->snapshot, node);
@@ -3017,14 +3095,13 @@ get_context_paint (SvgValue *paint,
 }
 
 static void
-fill_shape (SvgElement   *shape,
-            GskPath      *path,
-            SvgValue     *paint,
-            double        opacity,
-            PaintContext *context)
+fill_path (GskPath      *path,
+           GskFillRule   fill_rule,
+           SvgValue     *paint,
+           double        opacity,
+           PaintContext *context)
 {
   graphene_rect_t bounds;
-  GskFillRule fill_rule;
 
   paint = get_context_paint (paint, context->ctx_shape_stack);
   if (svg_paint_get_kind (paint) == PAINT_NONE)
@@ -3032,8 +3109,6 @@ fill_shape (SvgElement   *shape,
 
   if (!gsk_path_get_bounds (path, &bounds))
     return;
-
-  fill_rule = svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_FILL_RULE));
 
   switch (svg_paint_get_kind (paint))
     {
@@ -3054,17 +3129,15 @@ fill_shape (SvgElement   *shape,
     case PAINT_SERVER:
     case PAINT_SERVER_WITH_FALLBACK:
     case PAINT_SERVER_WITH_CURRENT_COLOR:
-      {
-        if (opacity < 1)
-          gtk_snapshot_push_opacity (context->snapshot, opacity);
+      if (opacity < 1)
+        gtk_snapshot_push_opacity (context->snapshot, opacity);
 
-        svg_snapshot_push_fill (context->snapshot, path, fill_rule);
-        paint_server (paint, &bounds, &bounds, context);
+      svg_snapshot_push_fill (context->snapshot, path, fill_rule);
+      paint_server (paint, &bounds, &bounds, context);
+      gtk_snapshot_pop (context->snapshot);
+
+      if (opacity < 1)
         gtk_snapshot_pop (context->snapshot);
-
-        if (opacity < 1)
-          gtk_snapshot_pop (context->snapshot);
-      }
       break;
     case PAINT_CURRENT_COLOR:
     case PAINT_CONTEXT_FILL:
@@ -3072,6 +3145,82 @@ fill_shape (SvgElement   *shape,
     case PAINT_SYMBOLIC:
     default:
       g_assert_not_reached ();
+    }
+}
+
+static void
+fill_rect (GskRoundedRect *rect,
+           SvgValue       *paint,
+           double          opacity,
+           PaintContext   *context)
+{
+  paint = get_context_paint (paint, context->ctx_shape_stack);
+  if (svg_paint_get_kind (paint) == PAINT_NONE)
+    return;
+
+  switch (svg_paint_get_kind (paint))
+    {
+    case PAINT_NONE:
+      break;
+    case PAINT_COLOR:
+      {
+        GdkColor color;
+
+        gdk_color_init_copy (&color, svg_paint_get_color (paint));
+        color.alpha *= opacity;
+        gtk_snapshot_push_rounded_clip (context->snapshot, rect);
+        gtk_snapshot_add_color (context->snapshot, &color, &rect->bounds);
+        gtk_snapshot_pop (context->snapshot);
+        gdk_color_finish (&color);
+      }
+      break;
+    case PAINT_SERVER:
+    case PAINT_SERVER_WITH_FALLBACK:
+    case PAINT_SERVER_WITH_CURRENT_COLOR:
+      if (opacity < 1)
+        gtk_snapshot_push_opacity (context->snapshot, opacity);
+
+      gtk_snapshot_push_rounded_clip (context->snapshot, rect);
+      paint_server (paint, &rect->bounds, &rect->bounds, context);
+      gtk_snapshot_pop (context->snapshot);
+
+      if (opacity < 1)
+        gtk_snapshot_pop (context->snapshot);
+      break;
+    case PAINT_CURRENT_COLOR:
+    case PAINT_CONTEXT_FILL:
+    case PAINT_CONTEXT_STROKE:
+    case PAINT_SYMBOLIC:
+    default:
+      g_assert_not_reached ();
+    }
+}
+
+static void
+fill_shape (SvgElement   *shape,
+            SvgValue     *paint,
+            double        opacity,
+            PaintContext *context)
+{
+  GskRoundedRect rect;
+
+  if (shape->type == SVG_ELEMENT_LINE)
+    return;
+
+  if (svg_element_get_current_rect (shape, context->viewport, &rect))
+    {
+      fill_rect (&rect, paint, opacity, context);
+    }
+  else
+    {
+      GskPath *path;
+      GskFillRule fill_rule;
+
+      path = svg_element_get_current_path (shape, context->viewport);
+      fill_rule = svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_FILL_RULE));
+      fill_path (path, fill_rule, paint, opacity, context);
+
+      gsk_path_unref (path);
     }
 }
 
@@ -3367,766 +3516,6 @@ paint_markers (SvgElement   *shape,
 /* }}} */
 /* {{{ Text */
 
-#define SVG_DEFAULT_DPI 96.0
-
-#define LRE 0x202a
-#define RLE 0x202b
-#define PDF 0x202c
-#define LRO 0x202d
-#define RLO 0x202e
-#define LRI 0x2066
-#define RLI 0x2067
-#define FSI 0x2068
-#define PDI 0x2069
-
-static PangoLayout *
-text_create_layout (SvgElement       *self,
-                    PangoFontMap     *fontmap,
-                    const char       *text,
-                    int               len,
-                    WritingMode       wmode,
-                    graphene_point_t *origin,
-                    graphene_rect_t  *bounds,
-                    gboolean         *is_vertical,
-                    double           *rotation)
-{
-  PangoContext *context;
-  UnicodeBidi uni;
-  PangoDirection direction, dir;
-  PangoGravity gravity;
-  PangoFontDescription *font_desc;
-  PangoLayout *layout;
-  PangoFontMetrics *metrics;
-  int ascent, descent;
-  PangoAttrList *attr_list;
-  PangoAttribute *attr;
-  TextDecoration decoration;
-  int w,h;
-  PangoLayoutIter *iter;
-  double offset;
-  SvgValue *font_family;
-  DominantBaseline baseline;
-  char *text_with_bidi = NULL;
-
-  context = pango_font_map_create_context (fontmap);
-  pango_context_set_language (context, svg_language_get (svg_element_get_current_value (self, SVG_PROPERTY_LANG), 0));
-
-  uni = svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_UNICODE_BIDI));
-  dir = direction = svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_DIRECTION));
-  switch (wmode)
-    {
-    case WRITING_MODE_HORIZONTAL_TB:
-      gravity = PANGO_GRAVITY_SOUTH;
-      break;
-    case WRITING_MODE_VERTICAL_LR:
-      // See note about having vertical-lr rotate -90° instead, below
-    case WRITING_MODE_VERTICAL_RL:
-      gravity = PANGO_GRAVITY_EAST;
-      break;
-    case WRITING_MODE_LEGACY_LR:
-    case WRITING_MODE_LEGACY_LR_TB:
-      direction = PANGO_DIRECTION_LTR;
-      gravity = PANGO_GRAVITY_SOUTH;
-      break;
-    case WRITING_MODE_LEGACY_RL:
-    case WRITING_MODE_LEGACY_RL_TB:
-      direction = PANGO_DIRECTION_RTL;
-      gravity = PANGO_GRAVITY_SOUTH;
-      break;
-    case WRITING_MODE_LEGACY_TB:
-    case WRITING_MODE_LEGACY_TB_RL:
-      direction = PANGO_DIRECTION_LTR;
-      gravity = PANGO_GRAVITY_EAST;
-      break;
-    default:
-      g_assert_not_reached ();
-    }
-  pango_context_set_base_gravity (context, gravity);
-
-  if (uni == UNICODE_BIDI_OVERRIDE || uni == UNICODE_BIDI_EMBED)
-    pango_context_set_base_dir (context, direction);
-  else if (dir != PANGO_DIRECTION_LTR)
-    pango_context_set_base_dir (context, dir);
-  else
-    pango_context_set_base_dir (context, direction);
-
-  if (uni != UNICODE_BIDI_NORMAL)
-    {
-      GString *s = g_string_new ("");
-      switch (uni)
-        {
-        case UNICODE_BIDI_EMBED:
-          g_string_append_unichar (s, dir == PANGO_DIRECTION_LTR ? LRE : RLE);
-          g_string_append_len (s, text, len);
-          g_string_append_unichar (s, PDF);
-          len = s->len;
-          text_with_bidi = g_string_free_and_steal (s);
-          break;
-        case UNICODE_BIDI_ISOLATE:
-          g_string_append_unichar (s, dir == PANGO_DIRECTION_LTR ? LRI : RLI);
-          g_string_append_len (s, text, len);
-          g_string_append_unichar (s, PDI);
-          len = s->len;
-          text_with_bidi = g_string_free_and_steal (s);
-          break;
-        case UNICODE_BIDI_OVERRIDE:
-          g_string_append_unichar (s, dir == PANGO_DIRECTION_LTR ? LRO : RLO);
-          g_string_append_len (s, text, len);
-          g_string_append_unichar (s, PDF);
-          len = s->len;
-          text_with_bidi = g_string_free_and_steal (s);
-          break;
-        case UNICODE_BIDI_ISOLATE_OVERRIDE:
-          g_string_append_unichar (s, FSI);
-          g_string_append_unichar (s, dir == PANGO_DIRECTION_LTR ? LRO : RLO);
-          g_string_append_len (s, text, len);
-          g_string_append_unichar (s, PDF);
-          g_string_append_unichar (s, PDI);
-          len = s->len;
-          text_with_bidi = g_string_free_and_steal (s);
-          break;
-        case UNICODE_BIDI_PLAINTEXT:
-          g_string_append_unichar (s, FSI);
-          g_string_append_len (s, text, len);
-          g_string_append_unichar (s, PDI);
-          len = s->len;
-          text_with_bidi = g_string_free_and_steal (s);
-          break;
-        case UNICODE_BIDI_NORMAL:
-        default:
-          g_assert_not_reached ();
-        }
-    }
-
-  font_desc = pango_font_description_copy (pango_context_get_font_description (context));
-
-  font_family = svg_element_get_current_value (self, SVG_PROPERTY_FONT_FAMILY);
-  if (svg_string_list_get_length (font_family) > 0)
-    {
-      GString *s = g_string_new ("");
-
-      for (unsigned int i = 0; i < svg_string_list_get_length (font_family); i++)
-        {
-          if (i > 0)
-            g_string_append_c (s, ',');
-          g_string_append (s, svg_string_list_get (font_family, i));
-        }
-      pango_font_description_set_family (font_desc, s->str);
-      g_string_free (s, TRUE);
-    }
-
-  pango_font_description_set_style (font_desc, svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_FONT_STYLE)));
-  pango_font_description_set_variant (font_desc, svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_FONT_VARIANT)));
-  pango_font_description_set_weight (font_desc, (unsigned int) svg_number_get (svg_element_get_current_value (self, SVG_PROPERTY_FONT_WEIGHT), 1000.));
-  pango_font_description_set_width (font_desc, (unsigned int) svg_number_get (svg_element_get_current_value (self, SVG_PROPERTY_FONT_WIDTH), 1000.));
-
-  pango_font_description_set_size (font_desc,
-                                   svg_number_get (svg_element_get_current_value (self, SVG_PROPERTY_FONT_SIZE), 1.) *
-                                   PANGO_SCALE / SVG_DEFAULT_DPI * 72);
-
-  layout = pango_layout_new (context);
-  pango_layout_set_font_description (layout, font_desc);
-
-  metrics = pango_context_get_metrics (context, font_desc, pango_context_get_language (context));
-  ascent = pango_font_metrics_get_ascent (metrics);
-  descent = pango_font_metrics_get_descent (metrics);
-
-  pango_font_description_free (font_desc);
-
-  attr_list = pango_attr_list_new ();
-
-  attr = pango_attr_letter_spacing_new (svg_number_get (svg_element_get_current_value (self, SVG_PROPERTY_LETTER_SPACING), 1.) * PANGO_SCALE);
-  attr->start_index = 0;
-  attr->end_index = G_MAXINT;
-  pango_attr_list_insert (attr_list, attr);
-
-  decoration = svg_text_decoration_get (svg_element_get_current_value (self, SVG_PROPERTY_TEXT_DECORATION));
-  if (text)
-    {
-      if (decoration & TEXT_DECORATION_UNDERLINE)
-        {
-          attr = pango_attr_underline_new (PANGO_UNDERLINE_SINGLE);
-          attr->start_index = 0;
-          attr->end_index = -1;
-          pango_attr_list_insert (attr_list, attr);
-        }
-      if (decoration & TEXT_DECORATION_OVERLINE)
-        {
-          attr = pango_attr_overline_new (PANGO_OVERLINE_SINGLE);
-          attr->start_index = 0;
-          attr->end_index = -1;
-          pango_attr_list_insert (attr_list, attr);
-        }
-      if (decoration & TEXT_DECORATION_LINE_THROUGH)
-        {
-          attr = pango_attr_strikethrough_new (TRUE);
-          attr->start_index = 0;
-          attr->end_index = -1;
-          pango_attr_list_insert (attr_list, attr);
-        }
-    }
-
-  pango_layout_set_attributes (layout, attr_list);
-  pango_attr_list_unref (attr_list);
-
-  pango_layout_set_text (layout, text_with_bidi ? text_with_bidi : text, len);
-
-  pango_layout_set_auto_dir (layout, FALSE);
-
-  pango_layout_set_alignment (layout, (direction == PANGO_DIRECTION_LTR) ? PANGO_ALIGN_LEFT : PANGO_ALIGN_RIGHT);
-
-  pango_layout_get_size (layout, &w, &h);
-  iter = pango_layout_get_iter (layout);
-  offset = pango_layout_iter_get_baseline (iter) / (double)PANGO_SCALE;
-  pango_layout_iter_free (iter);
-
-  baseline = svg_enum_get (self->current[SVG_PROPERTY_DOMINANT_BASELINE]);
-  switch (baseline)
-    {
-    case DOMINANT_BASELINE_AUTO:
-    case DOMINANT_BASELINE_ALPHABETIC:
-      offset += 0.;
-      break;
-    case DOMINANT_BASELINE_HANGING:
-      offset -= (ascent - descent) / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_MIDDLE:
-      // Approximate meanline using strikethrough position and thickness
-      // https://mail.gnome.org/archives/gtk-i18n-list/2012-December/msg00046.html
-      offset -= (pango_font_metrics_get_strikethrough_position (metrics) +
-                 pango_font_metrics_get_strikethrough_thickness (metrics) / 2
-                ) / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_CENTRAL:
-      offset = .5 * (ascent + descent) / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_TEXT_BEFORE_EDGE:
-    case DOMINANT_BASELINE_TEXT_BOTTOM:
-      //offset -= ascent / (double)PANGO_SCALE;
-      // Bit of a klutch, but leads to better results
-      offset -= (2.*ascent - h) / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_TEXT_AFTER_EDGE:
-    case DOMINANT_BASELINE_TEXT_TOP:
-      offset += descent / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_IDEOGRAPHIC:
-      // Approx
-      offset += descent / (double)PANGO_SCALE;
-      break;
-    case DOMINANT_BASELINE_MATHEMATICAL:
-      // Approx
-      offset += .5 * (ascent + descent) / (double)PANGO_SCALE;
-      break;
-    default:
-      g_assert_not_reached ();
-    }
-  pango_font_metrics_unref (metrics);
-
-  switch (wmode)
-    {
-    case WRITING_MODE_HORIZONTAL_TB:
-    case WRITING_MODE_LEGACY_LR:
-    case WRITING_MODE_LEGACY_LR_TB:
-    case WRITING_MODE_LEGACY_RL:
-    case WRITING_MODE_LEGACY_RL_TB:
-      *origin = GRAPHENE_POINT_INIT (0., -offset);
-      *bounds = GRAPHENE_RECT_INIT (0., -offset, w / (double)PANGO_SCALE, h / (double)PANGO_SCALE);
-      *is_vertical = FALSE;
-      *rotation = 0.;
-      break;
-    case WRITING_MODE_VERTICAL_LR:
-      /* Firefox uses 90° here (like for the other vertical modes), while rsvg uses -90°
-       * I came to the conclusion that implementing -90° properly (rsvg doesn't) doesn't
-       * quite work with the current text handling architecture, so we'll just do what the
-       * web browsers do.
-       */
-    case WRITING_MODE_VERTICAL_RL:
-    case WRITING_MODE_LEGACY_TB:
-    case WRITING_MODE_LEGACY_TB_RL:
-      *origin = GRAPHENE_POINT_INIT (offset, 0.);
-      *bounds = GRAPHENE_RECT_INIT (offset - h / (double)PANGO_SCALE, 0., h / (double)PANGO_SCALE, w / (double)PANGO_SCALE);
-      *is_vertical = TRUE;
-      *rotation = 90.;
-      break;
-    default:
-      g_assert_not_reached ();
-    }
-
-  g_object_unref (context);
-  g_free (text_with_bidi);
-
-  return layout;
-}
-
-typedef struct TextOffset TextOffset;
-struct TextOffset
-{
-  SvgElement *elt;
-  unsigned int idx;
-  TextOffset *next;
-};
-
-static void
-advance_text_offset (TextOffset   *offsets,
-                     unsigned int  inc)
-{
-  while (offsets)
-    {
-      offsets->idx += inc;
-      offsets = offsets->next;
-    }
-}
-
-typedef struct
-{
-  gboolean has_x, has_y, has_dx, has_dy;
-  double x, y, dx, dy;
-} TextPosition;
-
-static void
-get_text_position (TextOffset            *offsets,
-                   TextPosition          *pos,
-                   const graphene_rect_t *viewport)
-{
-  memset (pos, 0, sizeof (TextPosition));
-
-  while (offsets)
-    {
-      if (!pos->has_x)
-        {
-          SvgValue *v = svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_X);
-          if (offsets->idx < svg_numbers_get_length (v))
-            {
-              pos->x = svg_numbers_get (v, offsets->idx, viewport->size.width);
-              pos->has_x = TRUE;
-            }
-        }
-      if (!pos->has_y)
-        {
-          SvgValue *v = svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_Y);
-          if (offsets->idx < svg_numbers_get_length (v))
-            {
-              pos->y = svg_numbers_get (v, offsets->idx, viewport->size.height);
-              pos->has_y = TRUE;
-            }
-        }
-      if (!pos->has_dx)
-        {
-          SvgValue *v = svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_DX);
-          if (offsets->idx < svg_numbers_get_length (v))
-            {
-              pos->dx = svg_numbers_get (v, offsets->idx, viewport->size.width);
-              pos->has_dx = TRUE;
-            }
-        }
-      if (!pos->has_dy)
-        {
-          SvgValue *v = svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_DY);
-          if (offsets->idx < svg_numbers_get_length (v))
-            {
-              pos->dy = svg_numbers_get (v, offsets->idx, viewport->size.height);
-              pos->has_dy = TRUE;
-            }
-        }
-
-      if (pos->has_x && pos->has_y && pos->has_dx && pos->has_dy)
-        break;
-
-      offsets = offsets->next;
-    }
-}
-
-static gboolean
-has_text_position (TextOffset *offsets)
-{
-  while (offsets)
-    {
-      if (offsets->idx < svg_numbers_get_length (svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_X)))
-        return TRUE;
-      if (offsets->idx < svg_numbers_get_length (svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_Y)))
-        return TRUE;
-      if (offsets->idx < svg_numbers_get_length (svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_DX)))
-        return TRUE;
-      if (offsets->idx < svg_numbers_get_length (svg_element_get_current_value (offsets->elt, SVG_PROPERTY_TEXT_DY)))
-        return TRUE;
-
-      offsets = offsets->next;
-    }
-
-  return FALSE;
-}
-
-static gboolean
-do_generate_layouts (SvgElement             *self,
-                     PangoFontMap           *fontmap,
-                     XmlSpace                space,
-                     WritingMode             wmode,
-                     double                 *x,
-                     double                 *y,
-                     TextChunk             **lastwithspace,
-                     TextOffset             *offsets,
-                     const graphene_rect_t  *viewport,
-                     graphene_rect_t        *bounds)
-{
-  double dx = 0;
-  double dy = 0;
-  gboolean set_bounds = FALSE;
-  SvgValue *v;
-  double baseline_shift = 0;
-  TextOffset offset;
-
-  g_assert (svg_element_type_is_text (self->type));
-
-  if (svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_DISPLAY)) == DISPLAY_NONE)
-    return FALSE;
-
-  offset.elt = self;
-  offset.idx = 0;
-  offset.next = offsets;
-
-  v = svg_element_get_current_value (self, SVG_PROPERTY_TEXT_X);
-  if (svg_numbers_get_length (v) > 0)
-    *x = svg_numbers_get (v, 0, viewport->size.width);
-
-  v = svg_element_get_current_value (self, SVG_PROPERTY_TEXT_Y);
-  if (svg_numbers_get_length (v) > 0)
-    *y = svg_numbers_get (v, 0, viewport->size.height);
-
-  v = svg_element_get_current_value (self, SVG_PROPERTY_TEXT_DX);
-  if (svg_numbers_get_length (v) > 0)
-    dx = svg_numbers_get (v, 0, viewport->size.width);
-
-  v = svg_element_get_current_value (self, SVG_PROPERTY_TEXT_DY);
-  if (svg_numbers_get_length (v) > 0)
-    dy = svg_numbers_get (v, 0, viewport->size.height);
-
-  *x += dx;
-  *y += dy;
-
-#define ADD_BBOX(box) do {                          \
-  if (!set_bounds)                                  \
-    {                                               \
-      graphene_rect_init_from_rect (bounds, (box)); \
-      set_bounds = TRUE;                            \
-    }                                               \
-  else                                              \
-    {                                               \
-      graphene_rect_t res;                          \
-      graphene_rect_union (bounds, (box), &res);    \
-      graphene_rect_init_from_rect (bounds, &res);  \
-    }                                               \
-} while(0);
-
-  for (unsigned int i = 0; i < self->text->len; i++)
-    {
-      TextNode *node = &g_array_index (self->text, TextNode, i);
-      switch (node->type)
-        {
-        case TEXT_NODE_SHAPE:
-          {
-            XmlSpace space2;
-            double y2 = *y + baseline_shift;
-
-            space2 = svg_enum_get (svg_element_get_current_value (node->shape.shape, SVG_PROPERTY_SPACE));
-            node->shape.has_bounds = do_generate_layouts (node->shape.shape, fontmap, space2, wmode, x, &y2, lastwithspace, &offset, viewport, &node->shape.bounds);
-            *y = y2 - baseline_shift;
-            if (node->shape.has_bounds)
-              {
-                graphene_rect_init_from_rect (&node->shape.shape->bounds, &node->shape.bounds);
-                node->shape.shape->valid_bounds = TRUE;
-
-                ADD_BBOX (&node->shape.bounds)
-              }
-          }
-          break;
-        case TEXT_NODE_CHARACTERS:
-          {
-            graphene_point_t origin;
-            graphene_rect_t cbounds;
-            gboolean is_vertical;
-            gboolean lastwasspace;
-            char *text;
-            const char *ch;
-            TextChunk chunk0 = { NULL, };
-            TextChunk *chunk = NULL;
-            int attrs_len;
-            PangoLogAttr *attrs;
-            unsigned int text_idx;
-            PangoLanguage *lang;
-
-            lastwasspace = *lastwithspace != NULL;
-            text = text_chomp (node->characters.text, space, &lastwasspace);
-
-            g_assert (node->characters.chunks == NULL);
-            node->characters.chunks = array_new_with_clear_func (sizeof (TextChunk), (GDestroyNotify) text_chunk_clear);
-
-            lang = svg_language_get (svg_element_get_current_value (self, SVG_PROPERTY_LANG), 0);
-            attrs_len = g_utf8_strlen (text, -1) + 1;
-            attrs = g_newa (PangoLogAttr, attrs_len);
-            pango_get_log_attrs (text, strlen (text), -1, lang, attrs, attrs_len);
-
-            ch = text;
-            text_idx = 0;
-            while (*ch)
-              {
-                TextPosition pos = { 0, };
-                const char *the_text;
-                size_t len;
-
-                the_text = ch;
-                get_text_position (&offset, &pos, viewport);
-                advance_text_offset (&offset, 1);
-                if (has_text_position (&offset))
-                  {
-                    do {
-                      ch = g_utf8_next_char (ch);
-                      text_idx++;
-                    } while (!attrs[text_idx].is_cursor_position);
-
-                    len = ch - the_text;
-                  }
-                else
-                  {
-                    advance_text_offset (&offset, g_utf8_strlen (ch, -1) - 1);
-                    len = strlen (the_text);
-                    ch = &the_text[len];
-                  }
-
-                g_array_append_val (node->characters.chunks, chunk0);
-                chunk = &g_array_index (node->characters.chunks, TextChunk, node->characters.chunks->len - 1);
-                chunk->layout = text_create_layout (self, fontmap, the_text, len, wmode, &origin, &cbounds, &is_vertical, &chunk->r);
-
-                if (svg_element_get_element_type (self) == SVG_ELEMENT_TSPAN)
-                  {
-                    const PangoFontDescription *font_desc = pango_layout_get_font_description (chunk->layout);
-                    PangoContext *context = pango_layout_get_context (chunk->layout);
-                    PangoFontMetrics *metrics = pango_context_get_metrics (context, font_desc, pango_context_get_language (context));
-
-                    SvgValue *bshift = svg_element_get_current_value (self, SVG_PROPERTY_BASELINE_SHIFT);
-                    if (svg_value_is_number (bshift))
-                      {
-                        baseline_shift = - svg_number_get (bshift, pango_font_metrics_get_height (metrics) / 1024.0);
-                      }
-                    else
-                      {
-                        PangoFont *font = pango_context_load_font (context, font_desc);
-                        hb_font_t *hb_font = pango_font_get_hb_font (font);
-                        int ofs = 0;
-
-                        switch (svg_enum_get (bshift))
-                          {
-                          case BASELINE_SHIFT_SUB:
-                            hb_ot_metrics_get_position (hb_font, HB_OT_METRICS_TAG_SUBSCRIPT_EM_Y_OFFSET, &ofs);
-                            baseline_shift = ofs / 1024.0;
-                            break;
-                          case BASELINE_SHIFT_SUPER:
-                            hb_ot_metrics_get_position (hb_font, HB_OT_METRICS_TAG_SUPERSCRIPT_EM_Y_OFFSET, &ofs);
-                            baseline_shift = - ofs / 1024.0;
-                            break;
-                          case BASELINE_SHIFT_TOP:
-                            baseline_shift = pango_font_metrics_get_height (metrics) / 1024.0;
-                            break;
-                          case BASELINE_SHIFT_CENTER:
-                            baseline_shift = 0.5 * pango_font_metrics_get_height (metrics) / 1024.0;
-                            break;
-                          case BASELINE_SHIFT_BOTTOM:
-                            baseline_shift = 0;
-                            break;
-                          default:
-                            g_assert_not_reached ();
-                          }
-
-                        g_object_unref (font);
-                      }
-
-                    pango_font_metrics_unref (metrics);
-                  }
-
-                if (pos.has_x)
-                  *x = pos.x;
-                if (pos.has_dx)
-                  *x += pos.dx;
-                if (pos.has_y)
-                  *y = pos.y;
-                if (pos.has_dy)
-                  *y += pos.dy;
-
-                chunk->x = *x + origin.x;
-                chunk->y = *y + origin.y + baseline_shift;
-
-                graphene_rect_offset (&cbounds, *x, *y);
-
-                ADD_BBOX (&cbounds)
-
-                if (is_vertical)
-                  *y += cbounds.size.height;
-                else
-                  *x += cbounds.size.width;
-              }
-
-            if (!lastwasspace)
-              *lastwithspace = NULL;
-            else if (*text != '\0')
-              *lastwithspace = chunk;
-
-            g_free (text);
-          }
-          break;
-        default:
-          g_assert_not_reached ();
-        }
-    }
-
-#undef ADD_BBOX
-  return set_bounds;
-}
-
-#if 0
-static void
-print_chunks (SvgElement *self,
-              gboolean    before)
-{
-  g_print ("%s\n", before ? "before" : "after");
-  for (unsigned int i = 0; i < self->text->len; i++)
-    {
-      TextNode *node = &g_array_index (self->text, TextNode, i);
-      switch (node->type)
-        {
-        case TEXT_NODE_SHAPE:
-          g_print ("<tspan>\n");
-          print_chunks (node->shape.shape, before);
-          g_print ("</tspan>\n");
-          break;
-        case TEXT_NODE_CHARACTERS:
-          g_print ("|%s|\n", before ? node->characters.text
-                                    : pango_layout_get_text (node->characters.layout));
-          break;
-        default:
-          g_assert_not_reached ();
-        }
-    }
-}
-#endif
-
-static gboolean
-generate_layouts (SvgElement            *self,
-                  PangoFontMap          *fontmap,
-                  const graphene_rect_t *viewport,
-                  graphene_rect_t       *bounds,
-                  graphene_point_t      *offset)
-{
-  gboolean retval;
-  TextChunk dummy;
-  TextChunk *chunk = &dummy;
-  double x = 0;
-  double y = 0;
-  XmlSpace space;
-  WritingMode wmode;
-  TextAnchor anchor;
-  float dx, dy;
-
-#if 0
-  print_chunks (self, TRUE);
-#endif
-
-  for (unsigned int i = 0; i < self->text->len; i++)
-    {
-      TextNode *node = &g_array_index (self->text, TextNode, i);
-      if (node->type == TEXT_NODE_CHARACTERS)
-        g_assert (node->characters.chunks == NULL);
-    }
-
-  space = svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_SPACE));
-  wmode = svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_WRITING_MODE));
-  anchor = svg_enum_get (svg_element_get_current_value (self, SVG_PROPERTY_TEXT_ANCHOR));
-
-  retval = do_generate_layouts (self, fontmap, space, wmode, &x, &y, &chunk, NULL, viewport, bounds);
-
-  if (chunk && chunk != &dummy)
-    {
-      const char *text;
-
-      /* Remove the leftover final space. Note that we rely on text_chomp
-       * only considering single-byte whitespace
-       */
-      text = pango_layout_get_text (chunk->layout);
-      pango_layout_set_text (chunk->layout, text, strlen (text) - 1);
-    }
-
-#if 0
-  print_chunks (self, FALSE);
-#endif
-
-  dx = dy = 0;
-  switch (anchor)
-    {
-    case TEXT_ANCHOR_START:
-      break;
-    case TEXT_ANCHOR_MIDDLE:
-      if (svg_writing_mode_is_vertical (wmode))
-        dy = - bounds->size.height / 2;
-      else
-        dx = - bounds->size.width / 2;
-      break;
-    case TEXT_ANCHOR_END:
-      if (svg_writing_mode_is_vertical (wmode))
-        dy = - bounds->size.height;
-      else
-        dx = - bounds->size.width;
-      break;
-    default:
-      g_assert_not_reached ();
-    }
-
-  graphene_rect_init (&self->bounds,
-                      bounds->origin.x + dx, bounds->origin.y + dy,
-                      bounds->size.width, bounds->size.height);
-  self->valid_bounds = TRUE;
-  offset->x = dx;
-  offset->y = dy;
-
-  return retval;
-}
-
-static void
-clear_layouts (SvgElement *self)
-{
-  for (unsigned int i = 0; i < self->text->len; i++)
-    {
-      TextNode *node = &g_array_index (self->text, TextNode, i);
-      switch (node->type)
-        {
-        case TEXT_NODE_SHAPE:
-          clear_layouts (node->shape.shape);
-          break;
-        case TEXT_NODE_CHARACTERS:
-          g_clear_pointer (&node->characters.chunks, g_array_unref);
-          break;
-        default:
-          g_assert_not_reached ();
-        }
-    }
-}
-
-void
-ensure_valid_text_bounds (SvgElement            *shape,
-                          GtkSvg                *self,
-                          const graphene_rect_t *viewport)
-{
-  if (!shape->valid_bounds)
-    {
-      graphene_rect_t bounds;
-      graphene_point_t offset;
-
-      if (generate_layouts (shape, get_fontmap (self), viewport, &bounds, &offset))
-        {
-          /* TODO: keep the layouts */
-          clear_layouts (shape);
-        }
-    }
-}
-
 static PangoRenderComponent
 decoration_to_component (TextDecoration decoration)
 {
@@ -4142,7 +3531,7 @@ decoration_to_component (TextDecoration decoration)
 
 static void
 draw_text_path (SvgElement            *self,
-                TextChunk             *chunk,
+                TextLayout            *layout,
                 PaintContext          *context,
                 SvgValue              *paint,
                 GskPath               *path,
@@ -4160,8 +3549,8 @@ draw_text_path (SvgElement            *self,
     gtk_snapshot_push_opacity (context->snapshot, opacity);
 
   gtk_snapshot_push_mask (context->snapshot, GSK_MASK_MODE_ALPHA);
-  gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (chunk->x, chunk->y));
-  gtk_snapshot_rotate (context->snapshot, chunk->r);
+  gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (layout->x, layout->y));
+  gtk_snapshot_rotate (context->snapshot, layout->r);
   if (stroke)
     gtk_snapshot_append_stroke (context->snapshot, path, stroke, &GDK_RGBA_BLACK);
   else
@@ -4207,7 +3596,7 @@ find_text_decoration_origin (SvgElement     *self,
 
 static void
 paint_text_decoration (SvgElement            *self,
-                       TextChunk             *chunk,
+                       TextLayout            *layout,
                        PaintContext          *context,
                        const graphene_rect_t *bounds,
                        TextDecoration         decoration)
@@ -4223,7 +3612,7 @@ paint_text_decoration (SvgElement            *self,
       svg_paint_get_kind (stroke_paint) == PAINT_NONE)
     return;
 
-  path = svg_pango_layout_to_path (chunk->layout, decoration_to_component (decoration));
+  path = svg_pango_layout_to_path (layout->layout, decoration_to_component (decoration));
   if (!path)
     return;
 
@@ -4234,14 +3623,14 @@ paint_text_decoration (SvgElement            *self,
     case PAINT_ORDER_FILL_STROKE_MARKERS:
     case PAINT_ORDER_FILL_MARKERS_STROKE:
     case PAINT_ORDER_MARKERS_FILL_STROKE:
-      draw_text_path (self, chunk, context, fill_paint, path, NULL, bounds);
-      draw_text_path (self, chunk, context, stroke_paint, path, stroke, bounds);
+      draw_text_path (self, layout, context, fill_paint, path, NULL, bounds);
+      draw_text_path (self, layout, context, stroke_paint, path, stroke, bounds);
       break;
     case PAINT_ORDER_STROKE_FILL_MARKERS:
     case PAINT_ORDER_STROKE_MARKERS_FILL:
     case PAINT_ORDER_MARKERS_STROKE_FILL:
-      draw_text_path (self, chunk, context, stroke_paint, path, stroke, bounds);
-      draw_text_path (self, chunk, context, fill_paint, path, NULL, bounds);
+      draw_text_path (self, layout, context, stroke_paint, path, stroke, bounds);
+      draw_text_path (self, layout, context, fill_paint, path, NULL, bounds);
       break;
     default:
       g_assert_not_reached ();
@@ -4280,7 +3669,7 @@ static void
 fill_text (PaintContext          *context,
            SvgValue              *paint,
            double                 opacity,
-           TextChunk             *chunk,
+           TextLayout            *layout,
            const graphene_rect_t *bounds,
            PangoRenderComponent   component)
 {
@@ -4291,20 +3680,20 @@ fill_text (PaintContext          *context,
 
   if (svg_paint_get_kind (paint) == PAINT_COLOR)
     {
-      gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (chunk->x, chunk->y));
-      gtk_snapshot_rotate (context->snapshot, chunk->r);
-      snapshot_add_layout (context->snapshot, chunk->layout, svg_paint_get_color (paint), component);
+      gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (layout->x, layout->y));
+      gtk_snapshot_rotate (context->snapshot, layout->r);
+      snapshot_add_layout (context->snapshot, layout->layout, svg_paint_get_color (paint), component);
     }
   else if (paint_is_server (svg_paint_get_kind (paint)))
     {
       GdkColor color;
 
       gtk_snapshot_push_mask (context->snapshot, GSK_MASK_MODE_ALPHA);
-      gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (chunk->x, chunk->y));
-      gtk_snapshot_rotate (context->snapshot, chunk->r);
+      gtk_snapshot_translate (context->snapshot, &GRAPHENE_POINT_INIT (layout->x, layout->y));
+      gtk_snapshot_rotate (context->snapshot, layout->r);
 
       gdk_color_init_from_rgba (&color, &GDK_RGBA_BLACK);
-      snapshot_add_layout (context->snapshot, chunk->layout, &color, component);
+      snapshot_add_layout (context->snapshot, layout->layout, &color, component);
       gtk_snapshot_pop (context->snapshot);
       paint_server (paint, bounds, bounds, context);
       gtk_snapshot_pop (context->snapshot);
@@ -4319,7 +3708,7 @@ fill_text (PaintContext          *context,
 
 static void
 fill_text_undecorated (SvgElement            *self,
-                       TextChunk             *chunk,
+                       TextLayout            *layout,
                        PaintContext          *context,
                        SvgValue              *paint,
                        const graphene_rect_t *bounds)
@@ -4329,12 +3718,12 @@ fill_text_undecorated (SvgElement            *self,
   if (svg_paint_get_kind (paint) == PAINT_NONE)
     return;
 
-  fill_text (context, paint, opacity, chunk, bounds, PANGO_RENDER_COMPONENT_PLAIN_GLYPH);
+  fill_text (context, paint, opacity, layout, bounds, PANGO_RENDER_COMPONENT_PLAIN_GLYPH);
 }
 
 static void
 paint_text_color_glyphs (SvgElement            *self,
-                         TextChunk             *chunk,
+                         TextLayout            *layout,
                          PaintContext          *context,
                          const graphene_rect_t *bounds)
 {
@@ -4343,14 +3732,14 @@ paint_text_color_glyphs (SvgElement            *self,
 
   black = svg_paint_new_black ();
 
-  fill_text (context, black, opacity, chunk, bounds, PANGO_RENDER_COMPONENT_COLOR_GLYPH);
+  fill_text (context, black, opacity, layout, bounds, PANGO_RENDER_COMPONENT_COLOR_GLYPH);
 
   svg_value_unref (black);
 }
 
 static void
 stroke_text_undecorated (SvgElement            *self,
-                         TextChunk             *chunk,
+                         TextLayout            *layout,
                          PaintContext          *context,
                          SvgValue              *paint,
                          const graphene_rect_t *bounds)
@@ -4361,20 +3750,20 @@ stroke_text_undecorated (SvgElement            *self,
   if (svg_paint_get_kind (paint) == PAINT_NONE)
     return;
 
-  path = svg_pango_layout_to_path (chunk->layout, PANGO_RENDER_COMPONENT_PLAIN_GLYPH);
+  path = svg_pango_layout_to_path (layout->layout, PANGO_RENDER_COMPONENT_PLAIN_GLYPH);
   if (!path)
     return;
 
   stroke = shape_create_stroke (self, path, context);
 
-  draw_text_path (self, chunk, context, paint, path, stroke, bounds);
+  draw_text_path (self, layout, context, paint, path, stroke, bounds);
 
   gsk_stroke_free (stroke);
 }
 
 static void
 paint_text_undecorated (SvgElement            *self,
-                        TextChunk             *chunk,
+                        TextLayout            *layout,
                         PaintContext          *context,
                         const graphene_rect_t *bounds)
 {
@@ -4391,16 +3780,16 @@ paint_text_undecorated (SvgElement            *self,
     case PAINT_ORDER_FILL_STROKE_MARKERS:
     case PAINT_ORDER_FILL_MARKERS_STROKE:
     case PAINT_ORDER_MARKERS_FILL_STROKE:
-      fill_text_undecorated (self, chunk, context, fill_paint, bounds);
-      stroke_text_undecorated (self, chunk, context, stroke_paint, bounds);
-      paint_text_color_glyphs (self, chunk, context, bounds);
+      fill_text_undecorated (self, layout, context, fill_paint, bounds);
+      stroke_text_undecorated (self, layout, context, stroke_paint, bounds);
+      paint_text_color_glyphs (self, layout, context, bounds);
       break;
     case PAINT_ORDER_STROKE_FILL_MARKERS:
     case PAINT_ORDER_STROKE_MARKERS_FILL:
     case PAINT_ORDER_MARKERS_STROKE_FILL:
-      stroke_text_undecorated (self, chunk, context, stroke_paint, bounds);
-      fill_text_undecorated (self, chunk, context, fill_paint, bounds);
-      paint_text_color_glyphs (self, chunk, context, bounds);
+      stroke_text_undecorated (self, layout, context, stroke_paint, bounds);
+      fill_text_undecorated (self, layout, context, fill_paint, bounds);
+      paint_text_color_glyphs (self, layout, context, bounds);
       break;
     default:
       g_assert_not_reached ();
@@ -4408,10 +3797,10 @@ paint_text_undecorated (SvgElement            *self,
 }
 
 static void
-paint_text_chunk (SvgElement            *self,
-                  TextChunk             *chunk,
-                  PaintContext          *context,
-                  const graphene_rect_t *bounds)
+paint_text_layout (SvgElement            *self,
+                   TextLayout            *layout,
+                   PaintContext          *context,
+                   const graphene_rect_t *bounds)
 {
   SvgValue *decoration = svg_element_get_current_value (self, SVG_PROPERTY_TEXT_DECORATION);
 
@@ -4419,18 +3808,18 @@ paint_text_chunk (SvgElement            *self,
     {
       SvgValue *paint = svg_paint_new_black ();
       double opacity = 1;
-      fill_text (context, paint, opacity, chunk, bounds, PANGO_RENDER_COMPONENT_ALL);
+      fill_text (context, paint, opacity, layout, bounds, PANGO_RENDER_COMPONENT_ALL);
       svg_value_unref (paint);
       return;
     }
 
   if (svg_enum_get (decoration) & TEXT_DECORATION_UNDERLINE)
-    paint_text_decoration (self, chunk, context, bounds, TEXT_DECORATION_UNDERLINE);
+    paint_text_decoration (self, layout, context, bounds, TEXT_DECORATION_UNDERLINE);
   if (svg_enum_get (decoration) & TEXT_DECORATION_OVERLINE)
-    paint_text_decoration (self, chunk, context, bounds, TEXT_DECORATION_OVERLINE);
-  paint_text_undecorated (self, chunk, context, bounds);
+    paint_text_decoration (self, layout, context, bounds, TEXT_DECORATION_OVERLINE);
+  paint_text_undecorated (self, layout, context, bounds);
   if (svg_enum_get (decoration) & TEXT_DECORATION_LINE_THROUGH)
-    paint_text_decoration (self, chunk, context, bounds, TEXT_DECORATION_LINE_THROUGH);
+    paint_text_decoration (self, layout, context, bounds, TEXT_DECORATION_LINE_THROUGH);
 }
 
 static void
@@ -4438,7 +3827,7 @@ paint_text (SvgElement            *self,
             PaintContext          *context,
             const graphene_rect_t *bounds)
 {
-  g_assert (svg_element_type_is_text (self->type));
+  g_assert (svg_element_holds_text_content (self));
 
   for (unsigned int i = 0; i < self->text->len; i++)
     {
@@ -4475,10 +3864,10 @@ paint_text (SvgElement            *self,
           break;
 
         case TEXT_NODE_CHARACTERS:
-          for (unsigned int j = 0; j < node->characters.chunks->len; j++)
+          for (unsigned int j = 0; j < node->characters.layouts->len; j++)
             {
-              TextChunk *chunk = &g_array_index (node->characters.chunks, TextChunk, j);
-              paint_text_chunk (self, chunk, context, bounds);
+              TextLayout *layout = &g_array_index (node->characters.layouts, TextLayout, j);
+              paint_text_layout (self, layout, context, bounds);
             }
           break;
 
@@ -4529,7 +3918,7 @@ static void
 pick_text (SvgElement   *self,
            PaintContext *context)
 {
-  g_assert (svg_element_type_is_text (self->type));
+  g_assert (svg_element_holds_text_content (self));
 
   for (unsigned int i = 0; i < self->text->len; i++)
     {
@@ -4549,17 +3938,17 @@ pick_text (SvgElement   *self,
           }
           break;
         case TEXT_NODE_CHARACTERS:
-          for (unsigned int j = 0; j < node->characters.chunks->len; j++)
+          for (unsigned int j = 0; j < node->characters.layouts->len; j++)
             {
-              TextChunk *chunk = &g_array_index (node->characters.chunks, TextChunk, j);
+              TextLayout *layout = &g_array_index (node->characters.layouts, TextLayout, j);
               GskTransform *transform;
-              transform = gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (chunk->x, chunk->y));
+              transform = gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (layout->x, layout->y));
               push_transform (context, transform);
               gsk_transform_unref (transform);
-              transform = gsk_transform_rotate (NULL, chunk->r);
+              transform = gsk_transform_rotate (NULL, layout->r);
               push_transform (context, transform);
               gsk_transform_unref (transform);
-              if (point_in_layout (chunk->layout, &context->picking.p))
+              if (point_in_layout (layout->layout, &context->picking.p))
                 {
                   context->picking.picked = self;
                   context->picking.done = TRUE;
@@ -4698,7 +4087,7 @@ recompute_current_values (SvgElement   *shape,
                           SvgElement   *parent,
                           PaintContext *context)
 {
-  SvgComputeContext ctx;
+  SvgComputeContext ctx = { 0, };
 
   ctx.svg = context->svg;
   ctx.viewport = context->viewport;
@@ -4749,7 +4138,7 @@ paint_shape (SvgElement   *shape,
             return;
         }
 
-      if (!generate_layouts (shape, get_fontmap (context->svg), context->viewport, &bounds, &offset))
+      if (!generate_layouts (shape, context->svg, context->viewport, &bounds, &offset))
         return;
 
       if (context->picking.picking &&
@@ -4885,84 +4274,82 @@ paint_shape (SvgElement   *shape,
    * Unless we are clipping, in which case we just fill to
    * create a 1-bit mask of the 'raw geometry'.
    */
-  path = svg_element_get_current_path (shape, context->viewport);
-
   if (context->op == CLIPPING)
     {
-      graphene_rect_t bounds;
+      GdkColor color = GDK_COLOR_SRGB (0, 0, 0, 1);
+      GskRoundedRect rect;
 
-      if (gsk_path_get_bounds (path, &bounds))
+      if (svg_element_get_current_rect (shape, context->viewport, &rect))
         {
-          GdkColor color = GDK_COLOR_SRGB (0, 0, 0, 1);
-          GskFillRule clip_rule;
-
-          clip_rule = svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_CLIP_RULE));
-          gtk_snapshot_push_fill (context->snapshot, path, clip_rule);
-          gtk_snapshot_add_color (context->snapshot, &color, &bounds);
+          gtk_snapshot_push_rounded_clip (context->snapshot, &rect);
+          gtk_snapshot_add_color (context->snapshot, &color, &rect.bounds);
           gtk_snapshot_pop (context->snapshot);
         }
+      else
+        {
+          graphene_rect_t bounds;
+
+          path = svg_element_get_current_path (shape, context->viewport);
+
+          if (gsk_path_get_bounds (path, &bounds))
+            {
+              GskFillRule clip_rule;
+
+              clip_rule = svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_CLIP_RULE));
+              svg_snapshot_push_fill (context->snapshot, path, clip_rule);
+              gtk_snapshot_add_color (context->snapshot, &color, &bounds);
+              gtk_snapshot_pop (context->snapshot);
+            }
+
+          gsk_path_unref (path);
+        }
+
     }
   else
     {
       SvgValue *paint = svg_element_get_current_value (shape, SVG_PROPERTY_FILL);
       double opacity = svg_number_get (svg_element_get_current_value (shape, SVG_PROPERTY_FILL_OPACITY), 1);
 
+      path = svg_element_get_current_path (shape, context->viewport);
+
       switch (svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_PAINT_ORDER)))
         {
         case PAINT_ORDER_FILL_STROKE_MARKERS:
-        case PAINT_ORDER_FILL_MARKERS_STROKE:
-          fill_shape (shape, path, paint, opacity, context);
+          fill_shape (shape, paint, opacity, context);
+          stroke_shape (shape, path, context);
+          paint_markers (shape, path, context);
           break;
-        case PAINT_ORDER_STROKE_FILL_MARKERS:
-        case PAINT_ORDER_STROKE_MARKERS_FILL:
+        case PAINT_ORDER_FILL_MARKERS_STROKE:
+          fill_shape (shape, paint, opacity, context);
+          paint_markers (shape, path, context);
           stroke_shape (shape, path, context);
           break;
+        case PAINT_ORDER_STROKE_FILL_MARKERS:
+          stroke_shape (shape, path, context);
+          fill_shape (shape, paint, opacity, context);
+          paint_markers (shape, path, context);
+          break;
+        case PAINT_ORDER_STROKE_MARKERS_FILL:
+          stroke_shape (shape, path, context);
+          paint_markers (shape, path, context);
+          fill_shape (shape, paint, opacity, context);
+          break;
         case PAINT_ORDER_MARKERS_FILL_STROKE:
+          paint_markers (shape, path, context);
+          fill_shape (shape, paint, opacity, context);
+          stroke_shape (shape, path, context);
+          break;
         case PAINT_ORDER_MARKERS_STROKE_FILL:
           paint_markers (shape, path, context);
+          stroke_shape (shape, path, context);
+          fill_shape (shape, paint, opacity, context);
           break;
         default:
           g_assert_not_reached ();
         }
 
-      switch (svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_PAINT_ORDER)))
-        {
-        case PAINT_ORDER_MARKERS_FILL_STROKE:
-        case PAINT_ORDER_STROKE_FILL_MARKERS:
-          fill_shape (shape, path, paint, opacity, context);
-          break;
-        case PAINT_ORDER_FILL_STROKE_MARKERS:
-        case PAINT_ORDER_MARKERS_STROKE_FILL:
-          stroke_shape (shape, path, context);
-          break;
-        case PAINT_ORDER_FILL_MARKERS_STROKE:
-        case PAINT_ORDER_STROKE_MARKERS_FILL:
-          paint_markers (shape, path, context);
-          break;
-        default:
-          g_assert_not_reached ();
-        }
-
-      switch (svg_enum_get (svg_element_get_current_value (shape, SVG_PROPERTY_PAINT_ORDER)))
-        {
-        case PAINT_ORDER_MARKERS_STROKE_FILL:
-        case PAINT_ORDER_STROKE_MARKERS_FILL:
-          fill_shape (shape, path, paint, opacity, context);
-          break;
-        case PAINT_ORDER_MARKERS_FILL_STROKE:
-        case PAINT_ORDER_FILL_MARKERS_STROKE:
-          stroke_shape (shape, path, context);
-          break;
-        case PAINT_ORDER_STROKE_FILL_MARKERS:
-        case PAINT_ORDER_FILL_STROKE_MARKERS:
-          paint_markers (shape, path, context);
-          break;
-        default:
-          g_assert_not_reached ();
-        }
+      gsk_path_unref (path);
     }
-
-  gsk_path_unref (path);
 }
 
 static gboolean
@@ -5137,7 +4524,7 @@ gtk_svg_apply_filter (GtkSvg                *svg,
 {
   SvgElement *filter;
   SvgElement *shape;
-  PaintContext paint_context;
+  PaintContext paint_context = { 0, };
   GskRenderNode *result;
   G_GNUC_UNUSED GskRenderNode *node;
 
@@ -5195,8 +4582,8 @@ SvgElement *
 gtk_svg_pick_element (GtkSvg                 *self,
                       const graphene_point_t *p)
 {
-  SvgComputeContext compute_context;
-  PaintContext paint_context;
+  SvgComputeContext compute_context = { 0, };
+  PaintContext paint_context = { 0, };
   graphene_rect_t viewport;
   GtkSnapshot *snapshot;
   GskRenderNode *node;
@@ -5244,6 +4631,7 @@ gtk_svg_pick_element (GtkSvg                 *self,
   paint_context.picking.points = NULL;
   paint_context.picking.done = FALSE;
   paint_context.picking.picked = NULL;
+  paint_context.picking.clipped = NULL;
 
   if (self->overflow == GTK_OVERFLOW_HIDDEN)
     gtk_snapshot_push_clip (snapshot, &viewport);
@@ -5422,8 +4810,8 @@ gtk_svg_snapshot_full (GtkSvg        *self,
 
   if (!can_reuse_node (self, width, height, colors, n_colors, weight))
     {
-      SvgComputeContext compute_context;
-      PaintContext paint_context;
+      SvgComputeContext compute_context = { 0, };
+      PaintContext paint_context = { 0, };
       SvgRendering rendering;
 
       /* If time is the only input that changed, static current values are

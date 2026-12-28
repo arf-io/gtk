@@ -34,6 +34,7 @@
 #include "gskgpumaskopprivate.h"
 #include "gskgpumipmapopprivate.h"
 #include "gskgpuocclusionprivate.h"
+#include "gskgpuquadfilteropprivate.h"
 #include "gskgpuradialgradientopprivate.h"
 #include "gskgpurenderpassprivate.h"
 #include "gskgpuroundedcoloropprivate.h"
@@ -45,7 +46,7 @@
 
 #include "gskarithmeticnodeprivate.h"
 #include "gskblendnodeprivate.h"
-#include "gskblurnode.h"
+#include "gskblurnodeprivate.h"
 #include "gskbordernodeprivate.h"
 #include "gskcairoblurprivate.h"
 #include "gskclipnode.h"
@@ -97,16 +98,6 @@
  */
 #define EPSILON 0.001
 
-/* the amount of pixels for us to potentially save to warrant
- * carving out a rectangle for an extra render pass
- */
-#define MIN_PIXELS_FOR_OCCLUSION_PASS 1000 * 100
-
-/* the amount of the whole image for us to potentially save to warrant
- * carving out a rectangle for an extra render pass
- */
-#define MIN_PERCENTAGE_FOR_OCCLUSION_PASS 10
-
 /* A note about coordinate systems
  *
  * The rendering code keeps track of multiple coordinate systems to optimize rendering as
@@ -154,17 +145,15 @@
 
 
 typedef enum {
-  /* The returned image will be sampled outside the bounds, so it is
-   * important that it returns the right values.
-   * In particular, opaque textures must ensure they return transparency
-   * and images must not be contained in an atlas.
-   */
-  GSK_GPU_AS_IMAGE_SAMPLED_OUT_OF_BOUNDS = (1 << 0),
   /* The returned image needs to be the exact size of the given clip
    * rect, for example because it will be repeated.
    * In detail: out_bounds must equal clip_bounds
    */
   GSK_GPU_AS_IMAGE_EXACT_SIZE = (1 << 1),
+  /* The returned image needs only match in the alpha channel as it will
+   * only be used as a mask.
+   */
+  GSK_GPU_AS_IMAGE_MASK = (1 << 2),
 } GskGpuAsImageFlags;
 
 static void             gsk_gpu_node_processor_add_node_untracked       (GskGpuRenderPass            *self,
@@ -175,7 +164,8 @@ static GskGpuImage *    gsk_gpu_get_node_as_image                       (GskGpuF
                                                                          const graphene_rect_t          *clip_bounds,
                                                                          const graphene_size_t          *scale,
                                                                          GskRenderNode                  *node,
-                                                                         graphene_rect_t                *out_bounds);
+                                                                         graphene_rect_t                *out_bounds,
+                                                                         GskGpuSampler                  *out_sampler);
 
 static GskGpuImage *
 create_offscreen_image (GskGpuFrame     *frame,
@@ -448,18 +438,49 @@ gsk_gpu_get_node_as_image_via_offscreen (GskGpuFrame           *frame,
                                          const graphene_rect_t *clip_bounds,
                                          const graphene_size_t *scale,
                                          GskRenderNode         *node,
-                                         graphene_rect_t       *out_bounds)
+                                         graphene_rect_t       *out_bounds,
+                                         GskGpuSampler         *out_sampler)
 {
   GskGpuImage *result;
 
   GSK_DEBUG (FALLBACK, "Offscreening node '%s'", g_type_name_from_instance ((GTypeInstance *) node));
+
+  if (!(flags & GSK_GPU_AS_IMAGE_EXACT_SIZE))
+    {
+      if (!gsk_rect_snap_to_grid_grow (clip_bounds,
+                                       scale,
+                                       &GRAPHENE_POINT_INIT (- clip_bounds->origin.x,
+                                                             - clip_bounds->origin.y),
+                                       out_bounds))
+        return NULL;
+
+      if (!gsk_rect_intersection (out_bounds, &node->bounds, out_bounds))
+        return NULL;
+
+      if (!gsk_rect_snap_to_grid_grow (out_bounds,
+                                       scale,
+                                       &GRAPHENE_POINT_INIT (- clip_bounds->origin.x,
+                                                             - clip_bounds->origin.y),
+                                       out_bounds))
+        return NULL;
+
+      if (gsk_rect_contains_rect (out_bounds, clip_bounds))
+        *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+      else
+        *out_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
+    }
+  else
+    {
+      *out_bounds = *clip_bounds;
+      *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+    }
+
   result = gsk_gpu_node_processor_create_offscreen (frame,
                                                     ccs,
                                                     scale,
-                                                    clip_bounds,
+                                                    out_bounds,
                                                     node);
 
-  *out_bounds = *clip_bounds;
   return result;
 }
 
@@ -545,62 +566,89 @@ gsk_gpu_copy_image (GskGpuFrame   *frame,
   return copy;
 }
 
+static inline GskGpuImage *
+gsk_gpu_get_child_as_image (GskGpuFrame           *frame,
+                            GskGpuAsImageFlags     flags,
+                            GdkColorState         *ccs,
+                            const graphene_rect_t *clip_bounds,
+                            const graphene_size_t *scale,
+                            GskRenderNode         *child,
+                            gsize                  pos,
+                            graphene_rect_t       *out_bounds,
+                            GskGpuSampler         *out_sampler)
+{
+  GskGpuImage *result;
+
+  gsk_gpu_frame_start_node (frame, child, pos);
+
+  result = gsk_gpu_get_node_as_image (frame,
+                                      flags,
+                                      ccs,
+                                      clip_bounds,
+                                      scale,
+                                      child,
+                                      out_bounds,
+                                      out_sampler);
+  gsk_gpu_frame_end_node (frame);
+
+  return result;
+}
+
 static GskGpuImage *
 gsk_gpu_node_processor_get_node_as_image_untracked (GskGpuRenderPass   *self,
                                                     GskGpuAsImageFlags     flags,
                                                     const graphene_rect_t *clip_bounds,
                                                     GskRenderNode         *node,
-                                                    graphene_rect_t       *out_bounds)
+                                                    graphene_rect_t       *out_bounds,
+                                                    GskGpuSampler         *out_sampler)
 {
-  graphene_rect_t clip;
-
-  if (flags & GSK_GPU_AS_IMAGE_EXACT_SIZE)
-    {
-      if (clip_bounds == NULL)
-        clip = node->bounds;
-      else
-        clip = *clip_bounds;
-    }
-  else
-    {
-      if (clip_bounds == NULL)
-        {
-          if (!gsk_gpu_node_processor_clip_bounds (self, &node->bounds, GSK_RECT_SNAP_NONE, &clip))
-            return NULL;
-        }
-      else
-        {
-          if (!gsk_rect_intersection (clip_bounds, &node->bounds, &clip))
-            return NULL;
-        }
-      if (!gsk_rect_snap_to_grid_grow (&clip, &self->scale, &self->offset, &clip))
-        return NULL;
-    }
-
   return gsk_gpu_get_node_as_image (self->frame,
                                     flags,
                                     self->ccs,
-                                    &clip,
+                                    clip_bounds,
                                     &self->scale,
                                     node,
-                                    out_bounds);
+                                    out_bounds,
+                                    out_sampler);
 }
 
 /*
  * gsk_gpu_node_processor_get_node_as_image:
  * @self: a node processor
  * @flags: flags for the image
- * @clip_bounds: (nullable): clip rectangle to use or NULL to use
- *   the current clip
+ * @clip_bounds: clip rectangle to use.
  * @node: the node to turn into an image
  * @pos: position of the node in the parent for tracking purposes or
  *   -1 to not do tracking
  * @out_bounds: bounds of the the image in node space
+ * @out_sampler: the sampler to use when sampling from this image
  *
- * Generates an image for the given node. The image is restricted to the
- * region in the clip bounds.
+ * Generates an image for the given node.
  *
- * The resulting image is guaranteed to be premultiplied.
+ * The function will assume that it shuld match a pixel grid with
+ * the scale of the node processor and the origin at the origin of the
+ * clip bounds. If you want to match the pixel grid of the node processor,
+ * you need to snap_to_grid the clip bounds.
+ *
+ * The validity of the image is only guaranteed in the region of the
+ * clip bounds, any values outside of that region are undefined. This
+ * is so that atlas textures can be used to represent contents.
+ *
+ * To give an equivalence in rendernode terms, the following node will
+ * produce valid results with the return value of this function:
+ *
+ * ```
+ * repeat {
+ *   bounds: @clip_bounds;
+ *   repeat: @out_sampler;
+ *   child: texture {
+ *     texture: @return_value;
+ *     bounds: @out_bounds;
+ *   }
+ * }
+ * ```
+ *
+ * The resulting image is guaranteed to use the default shader op.
  *
  * Returns: (nullable): The node as an image or %NULL if the node is fully
  *     clipped
@@ -611,7 +659,8 @@ gsk_gpu_node_processor_get_node_as_image (GskGpuRenderPass   *self,
                                           const graphene_rect_t *clip_bounds,
                                           GskRenderNode         *node,
                                           gsize                  pos,
-                                          graphene_rect_t       *out_bounds)
+                                          graphene_rect_t       *out_bounds,
+                                          GskGpuSampler         *out_sampler)
 {
   GskGpuImage *result;
 
@@ -621,98 +670,220 @@ gsk_gpu_node_processor_get_node_as_image (GskGpuRenderPass   *self,
                                                                flags,
                                                                clip_bounds,
                                                                node,
-                                                               out_bounds);
+                                                               out_bounds,
+                                                               out_sampler);
 
   gsk_gpu_frame_end_node (self->frame);
 
   return result;
 }
 
+static GskGpuImage *
+gsk_gpu_node_processor_run_blur_pass (GskGpuFrame           *frame,
+                                      const graphene_size_t *radius,
+                                      GdkColorState         *ccs,
+                                      GdkMemoryDepth         depth,
+                                      const graphene_size_t *scale,
+                                      const graphene_rect_t *viewport,
+                                      GskGpuImage           *source,
+                                      const graphene_rect_t *source_rect,
+                                      GskGpuSampler          source_sampler,
+                                      const GdkColor        *color)
+{
+  GskGpuRenderPass *pass;
+  GskGpuImage *result;
+
+  pass = gsk_gpu_node_processor_new_draw (frame,
+                                          ccs,
+                                          depth,
+                                          scale,
+                                          viewport,
+                                          &result);
+  g_return_val_if_fail (pass != NULL, NULL);
+
+  gsk_gpu_blur_op (pass,
+                   ccs,
+                   ccs,
+                   viewport,
+                   source,
+                   source_sampler,
+                   FALSE,
+                   viewport,
+                   color ? color
+                         : &(GdkColor) { .color_state = ccs, .values = { 1, 1, 1, 1 } }, /* doesn't matter */
+                   source_rect,
+                   radius);
+
+  gsk_gpu_render_pass_free (pass);
+
+  return result;
+}
+
+/* taken from https://aras-p.info/blog/2026/10/01/Fast-blur-with-animated-radius/ */
+static float
+downscale_variance (float scale)
+{
+  return (scale * scale - 1) / 12;
+}
+
+static float
+upscale_variance (float scale)
+{
+  if (scale <= 1)
+    return 0;
+  else if (scale < 2)
+    return scale * scale / 6;
+  else if (scale == 2)
+    return scale * scale * 3 / 16;
+  else
+    return scale * scale / 3;
+}
+
+static void
+gsk_gpu_node_processor_downscale_blur (GskGpuRenderPass      *self,
+                                       const graphene_size_t *sigma,
+                                       graphene_size_t       *out_scale,
+                                       graphene_size_t       *out_sigma)
+{
+  const float MAX_SIGMA = 6.0;
+  graphene_size_t scaled_sigma, downscale;
+
+  if (!gsk_gpu_frame_should_optimize (self->frame, GSK_GPU_OPTIMIZE_FAST_BLUR))
+    {
+      *out_scale = self->scale;
+      *out_sigma = *sigma;
+      return;
+    }
+
+  scaled_sigma = GRAPHENE_SIZE_INIT (self->scale.width * sigma->width,
+                                     self->scale.height * sigma->height);
+  /* compute next power of 2 as downscale factor */
+  downscale = GRAPHENE_SIZE_INIT (fmax (1.0, exp2 (ceil (log2 (scaled_sigma.width / MAX_SIGMA)))), 
+                                  fmax (1.0, exp2 (ceil (log2 (scaled_sigma.height / MAX_SIGMA)))));
+
+  *out_scale = GRAPHENE_SIZE_INIT (self->scale.width / downscale.width,
+                                   self->scale.height / downscale.height);
+  *out_sigma = GRAPHENE_SIZE_INIT (sqrtf (fmax (0.0,
+                                                scaled_sigma.width * scaled_sigma.width
+                                                - downscale_variance (downscale.width)
+                                                - upscale_variance (downscale.width))) / self->scale.width,
+                                   sqrtf (fmax (0.0,
+                                                scaled_sigma.height * scaled_sigma.height
+                                                - downscale_variance (downscale.height)
+                                                - upscale_variance (downscale.height))) / self->scale.height);
+
+#if 0
+  g_print ("downscaling by %gx,%gx to %gx,%gx transforming sigma from %g,%g => %g, %g\n",
+           downscale.width, downscale.height,
+           out_scale->width, out_scale->height,
+           sigma->width, sigma->height,
+           out_sigma->width, out_sigma->height);
+#endif
+}
+
 static void
 gsk_gpu_node_processor_blur_op (GskGpuRenderPass       *self,
                                 const graphene_rect_t     *rect,
-                                const graphene_point_t    *shadow_offset,
-                                float                      blur_radius,
+                                const graphene_rect_t     *quad_filter_rect,
+                                const graphene_rect_t     *padded_rect,
+                                const graphene_size_t     *scale,
+                                const graphene_size_t     *sigma,
                                 const GdkColor            *shadow_color,
                                 GskGpuImage               *source_image,
                                 GdkMemoryDepth             source_depth,
-                                const graphene_rect_t     *source_rect)
+                                const graphene_rect_t     *source_rect,
+                                GskGpuSampler              source_sampler)
 {
-  GskGpuRenderPass *other;
   GskGpuImage *intermediate;
-  graphene_size_t direction;
-  graphene_rect_t clip_rect, intermediate_rect;
-  float clip_radius;
-  GskGpuRenderPassTranslateStorage storage;
+  graphene_rect_t intermediate_rect;
+  GskGpuSampler intermediate_sampler;
+  graphene_size_t leftover_sigma;
 
-  clip_radius = gsk_cairo_blur_compute_pixels (blur_radius / 2.0);
-
-  /* FIXME: Handle clip radius growing the clip too much */
-  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip_rect))
-    return;
-  clip_rect.origin.x -= shadow_offset->x;
-  clip_rect.origin.y -= shadow_offset->y;
-  graphene_rect_inset (&clip_rect, 0.f, -clip_radius);
-  if (!gsk_rect_intersection (rect, &clip_rect, &intermediate_rect))
-    return;
-
-  if (!gsk_rect_snap_to_grid_grow (&intermediate_rect, &self->scale, &self->offset, &intermediate_rect))
-    return;
-
-  other = gsk_gpu_node_processor_new_draw (self->frame,
-                                           self->ccs,
-                                           source_depth,
-                                           &self->scale,
-                                           &intermediate_rect,
-                                           &intermediate);
-  g_return_if_fail (other != NULL);
-
-  direction = GRAPHENE_SIZE_INIT (blur_radius, 0.0f);
-  gsk_gpu_blur_op (other,
-                   other->ccs,
-                   other->ccs,
-                   &intermediate_rect,
-                   source_image,
-                   GSK_GPU_SAMPLER_TRANSPARENT,
-                   FALSE,
-                   &intermediate_rect,
-                   &(GdkColor) { .color_state = other->ccs, .values = { 1, 1, 1, 1 } }, /* doesn't matter */
-                   source_rect,
-                   &direction);
-
-  gsk_gpu_render_pass_free (other);
-
-  gsk_gpu_render_pass_push_translate (self, shadow_offset, &storage);
-  direction = GRAPHENE_SIZE_INIT (0.0f, blur_radius);
-  if (shadow_color)
+  if (sigma->width > 0.f && sigma->height > 0.f)
     {
-      gsk_gpu_blur_op (self,
-                       self->ccs,
-                       gsk_gpu_color_states_find (self->ccs, shadow_color),
-                       rect,
-                       intermediate,
-                       GSK_GPU_SAMPLER_TRANSPARENT,
-                       TRUE,
-                       rect,
-                       shadow_color,
-                       &intermediate_rect,
-                       &direction);
+      intermediate_rect = GRAPHENE_RECT_INIT (quad_filter_rect->origin.x,
+                                              padded_rect->origin.y,
+                                              quad_filter_rect->size.width,
+                                              padded_rect->size.height);
+
+      intermediate = gsk_gpu_node_processor_run_blur_pass (self->frame,
+                                                           &GRAPHENE_SIZE_INIT (sigma->width, 0.0f),
+                                                           self->ccs,
+                                                           source_depth,
+                                                           scale,
+                                                           &intermediate_rect,
+                                                           source_image,
+                                                           source_rect,
+                                                           source_sampler,
+                                                           NULL);
+      intermediate_sampler = GSK_GPU_SAMPLER_DEFAULT;
+      leftover_sigma = GRAPHENE_SIZE_INIT (0.0f, sigma->height);
+      sigma = &leftover_sigma;
     }
   else
     {
-      gsk_gpu_blur_op (self,
-                       self->ccs,
-                       self->ccs,
-                       rect,
-                       intermediate,
-                       GSK_GPU_SAMPLER_TRANSPARENT,
-                       FALSE,
-                       rect,
-                       &(GdkColor) { .color_state = self->ccs, .values = { 1, 1, 1, 1 } }, /* doesn't matter */
-                       &intermediate_rect,
-                       &direction);
+      intermediate = g_object_ref (source_image);
+      intermediate_rect = *source_rect;
+      intermediate_sampler = source_sampler;
     }
-  gsk_gpu_render_pass_pop_translate (self, &storage);
+
+  if (scale->width != self->scale.width || scale->height != self->scale.height)
+    {
+      GskGpuImage *pass2 = gsk_gpu_node_processor_run_blur_pass (self->frame,
+                                                                 sigma,
+                                                                 self->ccs,
+                                                                 source_depth,
+                                                                 scale,
+                                                                 quad_filter_rect,
+                                                                 intermediate,
+                                                                 &intermediate_rect,
+                                                                 intermediate_sampler,
+                                                                 shadow_color);
+
+      gsk_gpu_quad_filter_op (self,
+                              self->ccs,
+                              rect,
+                              pass2,
+                              GSK_GPU_SAMPLER_DEFAULT,
+                              scale->width != self->scale.width ? GSK_QUAD_KERNEL_GAUSSIAN
+                                                                : GSK_QUAD_KERNEL_LINEAR,
+                              scale->height != self->scale.height ? GSK_QUAD_KERNEL_GAUSSIAN
+                                                                  : GSK_QUAD_KERNEL_LINEAR,
+                              quad_filter_rect);
+
+      g_object_unref (pass2);
+    }
+  else
+    {
+      if (shadow_color)
+        {
+          gsk_gpu_blur_op (self,
+                           self->ccs,
+                           gsk_gpu_color_states_find (self->ccs, shadow_color),
+                           rect,
+                           intermediate,
+                           intermediate_sampler,
+                           TRUE,
+                           rect,
+                           shadow_color,
+                           &intermediate_rect,
+                           sigma);
+        }
+      else
+        {
+          gsk_gpu_blur_op (self,
+                           self->ccs,
+                           self->ccs,
+                           rect,
+                           intermediate,
+                           intermediate_sampler,
+                           FALSE,
+                           rect,
+                           &(GdkColor) { .color_state = self->ccs, .values = { 1, 1, 1, 1 } }, /* doesn't matter */
+                           &intermediate_rect,
+                           sigma);
+        }
+    }
 
   g_object_unref (intermediate);
 }
@@ -748,20 +919,26 @@ gsk_gpu_node_processor_add_with_offscreen (GskGpuRenderPass *self,
 {
   GskGpuImage *image;
   graphene_rect_t tex_rect;
+  GskGpuSampler tex_sampler;
+  graphene_rect_t bounds;
+
+  if (!gsk_gpu_node_processor_clip_node_bounds_and_snap_to_grid (self, node, &bounds))
+    return;
 
   image = gsk_gpu_node_processor_get_node_as_image_untracked (self,
                                                               0,
-                                                              NULL,
+                                                              &bounds,
                                                               node,
-                                                              &tex_rect);
+                                                              &tex_rect,
+                                                              &tex_sampler);
   if (image == NULL)
     return;
 
   gsk_gpu_node_processor_image_op (self,
                                    image,
                                    self->ccs,
-                                   GSK_GPU_SAMPLER_DEFAULT,
-                                   &node->bounds,
+                                   tex_sampler,
+                                   &bounds,
                                    &tex_rect);
 
   g_object_unref (image);
@@ -901,6 +1078,60 @@ gsk_gpu_node_processor_add_transform_node (GskGpuRenderPass *self,
       g_assert_not_reached ();
       break;
     }
+}
+
+static GskGpuImage *
+gsk_gpu_get_transform_node_as_image (GskGpuFrame           *frame,
+                                     GskGpuAsImageFlags     flags,
+                                     GdkColorState         *ccs,
+                                     const graphene_rect_t *clip_bounds,
+                                     const graphene_size_t *scale,
+                                     GskRenderNode         *node,
+                                     graphene_rect_t       *out_bounds,
+                                     GskGpuSampler         *out_sampler)
+{
+  GskTransform *transform;
+  float scale_x, scale_y, dx, dy;
+  graphene_rect_t child_clip, child_bounds;
+  graphene_size_t child_scale;
+  GskGpuImage *result;
+
+  transform = gsk_transform_node_get_transform (node);
+  if (gsk_transform_get_fine_category (transform) < GSK_FINE_TRANSFORM_CATEGORY_2D_AFFINE)
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+
+  gsk_transform_to_affine (transform, &scale_x, &scale_y, &dx, &dy);
+  child_scale = GRAPHENE_SIZE_INIT (scale->width * scale_x, scale->height * scale_y);
+  if (child_scale.width < GSK_GPU_MIN_SCALE || child_scale.height < GSK_GPU_MIN_SCALE)
+    return NULL;
+
+  gsk_rect_init (&child_clip,
+                 (clip_bounds->origin.x - dx) / scale_x,
+                 (clip_bounds->origin.y - dy) / scale_y,
+                 clip_bounds->size.width / scale_x,
+                 clip_bounds->size.height / scale_y);
+
+  result = gsk_gpu_get_child_as_image (frame,
+                                       flags,
+                                       ccs,
+                                       &child_clip,
+                                       &child_scale,
+                                       gsk_transform_node_get_child (node),
+                                       0,
+                                       &child_bounds,
+                                       out_sampler);
+  if (result == NULL)
+    return NULL;
+
+  if (flags & GSK_GPU_AS_IMAGE_EXACT_SIZE)
+    *out_bounds = *clip_bounds;
+  else
+    *out_bounds = GRAPHENE_RECT_INIT (child_bounds.origin.x * scale_x + dx,
+                                      child_bounds.origin.y * scale_y + dy,
+                                      child_bounds.size.width * scale_x,
+                                      child_bounds.size.height * scale_y);
+
+  return result;
 }
 
 static void
@@ -1117,6 +1348,25 @@ gsk_gpu_lookup_texture (GskGpuFrame    *frame,
   return image;
 }
 
+static GskQuadKernel
+gsk_gpu_get_quad_kernel (GskScalingFilter scaling_filter)
+{
+  switch (scaling_filter)
+    {
+      case GSK_SCALING_FILTER_BICUBIC:
+        return GSK_QUAD_KERNEL_CATMULL_ROM;
+
+      case GSK_SCALING_FILTER_LINEAR:
+      case GSK_SCALING_FILTER_NEAREST:
+      case GSK_SCALING_FILTER_TRILINEAR:
+        return GSK_QUAD_KERNEL_LINEAR;
+
+      default:
+        g_assert_not_reached ();
+        return GSK_QUAD_KERNEL_LINEAR;
+    }
+}
+
 static GskGpuSampler
 gsk_gpu_sampler_for_scaling_filter (GskScalingFilter scaling_filter)
 {
@@ -1129,11 +1379,33 @@ gsk_gpu_sampler_for_scaling_filter (GskScalingFilter scaling_filter)
         return GSK_GPU_SAMPLER_NEAREST;
 
       case GSK_SCALING_FILTER_TRILINEAR:
-        return GSK_GPU_SAMPLER_MIPMAP_DEFAULT;
+        return GSK_GPU_SAMPLER_LINEAR_MIPMAP_LINEAR;
+
+      case GSK_SCALING_FILTER_BICUBIC:
+        return GSK_GPU_SAMPLER_LINEAR_MIPMAP_NEAREST;
 
       default:
         g_assert_not_reached ();
         return GSK_GPU_SAMPLER_DEFAULT;
+    }
+}
+
+static gboolean
+gsk_gpu_scaling_filter_needs_mipmaps (GskScalingFilter scaling_filter)
+{
+  switch (scaling_filter)
+    {
+      case GSK_SCALING_FILTER_LINEAR:
+      case GSK_SCALING_FILTER_NEAREST:
+        return FALSE;
+
+      case GSK_SCALING_FILTER_TRILINEAR:
+      case GSK_SCALING_FILTER_BICUBIC:
+        return TRUE;
+
+      default:
+        g_assert_not_reached ();
+        return FALSE;
     }
 }
 
@@ -1160,7 +1432,7 @@ gsk_gpu_node_processor_draw_texture_tiles (GskGpuRenderPass    *self,
   device = gsk_gpu_frame_get_device (self->frame);
   cache = gsk_gpu_device_get_cache (device);
   sampler = gsk_gpu_sampler_for_scaling_filter (scaling_filter);
-  need_mipmap = scaling_filter == GSK_SCALING_FILTER_TRILINEAR;
+  need_mipmap = gsk_gpu_scaling_filter_needs_mipmaps (scaling_filter);
   if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip_bounds))
     return;
   width = gdk_texture_get_width (texture);
@@ -1335,7 +1607,7 @@ gsk_gpu_node_processor_add_texture_node (GskGpuRenderPass *self,
     }
 
   if (should_mipmap)
-    sampler = GSK_GPU_SAMPLER_MIPMAP_DEFAULT;
+    sampler = GSK_GPU_SAMPLER_LINEAR_MIPMAP_LINEAR;
   else
     sampler = GSK_GPU_SAMPLER_DEFAULT;
 
@@ -1373,13 +1645,14 @@ gsk_gpu_get_texture_node_as_image (GskGpuFrame           *frame,
                                    const graphene_rect_t *clip_bounds,
                                    const graphene_size_t *scale,
                                    GskRenderNode         *node,
-                                   graphene_rect_t       *out_bounds)
+                                   graphene_rect_t       *out_bounds,
+                                   GskGpuSampler         *out_sampler)
 {
   GdkTexture *texture = gsk_texture_node_get_texture (node);
   GdkColorState *image_cs;
   GskGpuImage *image;
   graphene_rect_t bounds;
-  gboolean should_mipmap;
+  gboolean should_mipmap, in_bounds;
 
   if (!gsk_rect_snap_to_grid (&node->bounds,
                               gsk_texture_node_get_snap (node),
@@ -1390,21 +1663,34 @@ gsk_gpu_get_texture_node_as_image (GskGpuFrame           *frame,
 
   if ((flags & GSK_GPU_AS_IMAGE_EXACT_SIZE) &&
       !gsk_rect_equal (clip_bounds, &bounds))
-    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds);
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
 
   should_mipmap = texture_node_should_mipmap (node, frame, scale);
   image = gsk_gpu_lookup_texture (frame, ccs, texture, FALSE, &image_cs);
 
+  in_bounds = gsk_rect_contains_rect (&bounds, clip_bounds);
+
   if (image == NULL)
     {
+      if (in_bounds)
+        {
+          *out_bounds = *clip_bounds;
+          *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+        }
+      else
+        {
+          if (!gsk_rect_intersection (&bounds, clip_bounds, out_bounds) ||
+              !gsk_rect_snap_to_grid_grow (out_bounds, scale, &clip_bounds->origin, out_bounds))
+            return NULL;
+        }
+
       image = gsk_gpu_get_texture_tiles_as_image (frame,
                                                   ccs,
-                                                  clip_bounds,
+                                                  out_bounds,
                                                   scale,
                                                   &bounds,
                                                   gsk_texture_node_get_texture (node),
                                                   should_mipmap ? GSK_SCALING_FILTER_TRILINEAR : GSK_SCALING_FILTER_LINEAR);
-      *out_bounds = *clip_bounds;
       return image;
     }
 
@@ -1412,13 +1698,12 @@ gsk_gpu_get_texture_node_as_image (GskGpuFrame           *frame,
     {
       gdk_color_state_unref (image_cs);
       g_object_unref (image);
-      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds);
+      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
     }
 
   if (!gdk_color_state_equal (ccs, image_cs) ||
       gsk_gpu_image_get_shader_op (image) != GDK_SHADER_DEFAULT ||
-      ((flags & GSK_GPU_AS_IMAGE_SAMPLED_OUT_OF_BOUNDS) &&
-       gdk_memory_format_alpha (gsk_gpu_image_get_format (image)) == GDK_MEMORY_ALPHA_OPAQUE))
+      (!in_bounds && gdk_memory_format_alpha (gsk_gpu_image_get_format (image)) == GDK_MEMORY_ALPHA_OPAQUE))
     {
       image = gsk_gpu_copy_image (frame, ccs, image, image_cs, FALSE);
       gdk_color_state_unref (image_cs);
@@ -1431,6 +1716,11 @@ gsk_gpu_get_texture_node_as_image (GskGpuFrame           *frame,
 
   gdk_color_state_unref (image_cs);
   *out_bounds = bounds;
+  if (in_bounds)
+    *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+  else
+    *out_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
+
   return image;
 }
 
@@ -1445,11 +1735,12 @@ gsk_gpu_node_processor_add_texture_scale_node (GskGpuRenderPass *self,
   GskGpuSampler sampler;
   graphene_rect_t bounds;
   gboolean need_mipmap, need_offscreen;
+  GskQuadKernel quad_kernel;
 
   texture = gsk_texture_scale_node_get_texture (node);
   scaling_filter = gsk_texture_scale_node_get_filter (node);
-  sampler = gsk_gpu_sampler_for_scaling_filter (scaling_filter),
-  need_mipmap = scaling_filter == GSK_SCALING_FILTER_TRILINEAR;
+  sampler = gsk_gpu_sampler_for_scaling_filter (scaling_filter);
+  need_mipmap = gsk_gpu_scaling_filter_needs_mipmaps (scaling_filter);
   image = gsk_gpu_lookup_texture (self->frame, self->ccs, texture, need_mipmap, &image_cs);
   if (!gsk_gpu_render_pass_snap_rect (self,
                                       &node->bounds,
@@ -1457,6 +1748,7 @@ gsk_gpu_node_processor_add_texture_scale_node (GskGpuRenderPass *self,
                                       &bounds))
     return;
 
+  quad_kernel = gsk_gpu_get_quad_kernel (scaling_filter);
   need_offscreen = image == NULL ||
                    self->modelview != NULL ||
                    self->scale.width != 1 ||
@@ -1533,7 +1825,8 @@ gsk_gpu_node_processor_add_texture_scale_node (GskGpuRenderPass *self,
 
   if (!gsk_gpu_image_supports_sampler (image, sampler) ||
       (need_mipmap && (!(gsk_gpu_image_get_flags (image) & GSK_GPU_IMAGE_CAN_MIPMAP) ||
-                      !gdk_color_state_equal (image_cs, self->ccs))))
+                      !gdk_color_state_equal (image_cs, self->ccs))) ||
+      (quad_kernel && !gdk_color_state_equal (image_cs, self->ccs)))
     {
       image = gsk_gpu_copy_image (self->frame, self->ccs, image, image_cs, need_mipmap);
       gdk_color_state_unref (image_cs);
@@ -1547,12 +1840,26 @@ gsk_gpu_node_processor_add_texture_scale_node (GskGpuRenderPass *self,
   if (need_mipmap && !(gsk_gpu_image_get_flags (image) & GSK_GPU_IMAGE_MIPMAP))
     gsk_gpu_mipmap_op (self->frame, image);
 
-  gsk_gpu_node_processor_image_op (self,
-                                   image,
-                                   image_cs,
-                                   sampler,
-                                   &bounds,
-                                   &bounds);
+  if (quad_kernel)
+    {
+      gsk_gpu_quad_filter_op (self,
+                              self->ccs,
+                              &bounds,
+                              image,
+                              sampler,
+                              quad_kernel,
+                              quad_kernel,
+                              &bounds);
+    }
+  else
+    {
+      gsk_gpu_node_processor_image_op (self,
+                                       image,
+                                       image_cs,
+                                       sampler,
+                                       &bounds,
+                                       &bounds);
+    }
 
   gdk_color_state_unref (image_cs);
   g_object_unref (image);
@@ -1565,12 +1872,13 @@ gsk_gpu_get_cairo_node_as_image (GskGpuFrame           *frame,
                                  const graphene_rect_t *clip_bounds,
                                  const graphene_size_t *scale,
                                  GskRenderNode         *node,
-                                 graphene_rect_t       *out_bounds)
+                                 graphene_rect_t       *out_bounds,
+                                 GskGpuSampler         *out_sampler)
 {
   GskGpuImage *result;
 
   if (!gdk_color_state_equal (ccs, GDK_COLOR_STATE_SRGB))
-    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds);
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
 
   result = gsk_gpu_upload_cairo_op (frame,
                                     scale,
@@ -1582,6 +1890,7 @@ gsk_gpu_get_cairo_node_as_image (GskGpuFrame           *frame,
   g_object_ref (result);
 
   *out_bounds = *clip_bounds;
+  *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
   return result;
 }
 
@@ -1706,14 +2015,14 @@ gsk_gpu_node_processor_add_outset_shadow_node (GskGpuRenderPass *self,
     }
 }
 
-typedef void (* GradientOpFunc) (GskGpuRenderPass   *self,
+typedef void (* GradientOpFunc) (GskGpuRenderPass      *self,
                                  GdkColorState         *target,
                                  GskRenderNode         *node,
                                  const GskGradientStop *stops,
                                  gsize                  n_stops);
 
 static void
-gsk_gpu_node_processor_add_gradient_node (GskGpuRenderPass   *self,
+gsk_gpu_node_processor_add_gradient_node (GskGpuRenderPass      *self,
                                           GskRenderNode         *node,
                                           GdkColorState         *ics,
                                           const GskGradientStop *stops,
@@ -1806,7 +2115,7 @@ gsk_gpu_node_processor_add_gradient_node (GskGpuRenderPass   *self,
 }
 
 static void
-gsk_gpu_node_processor_linear_gradient_op (GskGpuRenderPass   *self,
+gsk_gpu_node_processor_linear_gradient_op (GskGpuRenderPass      *self,
                                            GdkColorState         *target,
                                            GskRenderNode         *node,
                                            const GskGradientStop *stops,
@@ -1857,7 +2166,7 @@ gsk_gpu_node_processor_linear_gradient_op (GskGpuRenderPass   *self,
 
 static void
 gsk_gpu_node_processor_add_linear_gradient_node (GskGpuRenderPass *self,
-                                                 GskRenderNode       *node)
+                                                 GskRenderNode    *node)
 {
   const GskGradient *gradient = gsk_gradient_node_get_gradient (node);
 
@@ -1930,7 +2239,7 @@ gsk_gpu_node_processor_add_linear_gradient_node (GskGpuRenderPass *self,
 }
 
 static void
-gsk_gpu_node_processor_radial_gradient_op (GskGpuRenderPass   *self,
+gsk_gpu_node_processor_radial_gradient_op (GskGpuRenderPass      *self,
                                            GdkColorState         *target,
                                            GskRenderNode         *node,
                                            const GskGradientStop *stops,
@@ -1998,7 +2307,7 @@ gsk_gpu_node_processor_radial_gradient_op (GskGpuRenderPass   *self,
 
 static void
 gsk_gpu_node_processor_add_radial_gradient_node (GskGpuRenderPass *self,
-                                                 GskRenderNode       *node)
+                                                 GskRenderNode    *node)
 {
   const GskGradient *gradient = gsk_gradient_node_get_gradient (node);
 
@@ -2050,7 +2359,7 @@ gsk_gpu_node_processor_add_radial_gradient_node (GskGpuRenderPass *self,
 }
 
 static void
-gsk_gpu_node_processor_conic_gradient_op (GskGpuRenderPass   *self,
+gsk_gpu_node_processor_conic_gradient_op (GskGpuRenderPass      *self,
                                           GdkColorState         *target,
                                           GskRenderNode         *node,
                                           const GskGradientStop *stops,
@@ -2100,7 +2409,7 @@ gsk_gpu_node_processor_conic_gradient_op (GskGpuRenderPass   *self,
 
 static void
 gsk_gpu_node_processor_add_conic_gradient_node (GskGpuRenderPass *self,
-                                                GskRenderNode       *node)
+                                                GskRenderNode    *node)
 {
   const GskGradient *gradient = gsk_gradient_node_get_gradient (node);
   gsk_gpu_node_processor_add_gradient_node (self,
@@ -2113,54 +2422,192 @@ gsk_gpu_node_processor_add_conic_gradient_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_blur_node (GskGpuRenderPass *self,
-                                      GskRenderNode       *node)
+                                      GskRenderNode    *node)
 {
   GskRenderNode *child;
   GskGpuImage *image;
-  graphene_rect_t tex_rect, clip_rect;
-  float blur_radius, clip_radius;
+  graphene_rect_t tex_rect, clip, quad_filter_clip, padded_clip;
+  GskGpuSampler tex_sampler;
+  const graphene_size_t *sigma;
+  graphene_size_t padding, scale, scaled_sigma;
 
   child = gsk_blur_node_get_child (node);
-  blur_radius = gsk_blur_node_get_radius (node);
-  if (blur_radius <= 0.f)
+  sigma = gsk_blur_node_get_blur_radius (node);
+  if (sigma->width <= 0.f && sigma->height <= 0.f)
     {
       gsk_gpu_node_processor_add_node (self, child, 0);
       return;
     }
 
-  clip_radius = gsk_cairo_blur_compute_pixels (blur_radius / 2.0);
-  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip_rect))
+  gsk_gpu_node_processor_downscale_blur (self,
+                                         sigma,
+                                         &scale,
+                                         &scaled_sigma);
+
+  gsk_blur_node_get_padding (&scaled_sigma, &padding);
+  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip))
     return;
-  graphene_rect_inset (&clip_rect, -clip_radius, -clip_radius);
-  image = gsk_gpu_node_processor_get_node_as_image (self,
-                                                    GSK_GPU_AS_IMAGE_SAMPLED_OUT_OF_BOUNDS,
-                                                    &clip_rect,
-                                                    child,
-                                                    0,
-                                                    &tex_rect);
+  if (!gsk_rect_intersection (&clip, &node->bounds, &clip) ||
+      !gsk_rect_snap_to_grid_grow (&clip, &self->scale, &self->offset, &clip))
+    return;
+  graphene_rect_inset_r (&clip,
+                         scale.width == self->scale.width ? 0 : -1.f / scale.width,
+                         scale.height == self->scale.height ? 0 : -1.f / scale.height,
+                         &quad_filter_clip);
+  if (!gsk_rect_snap_to_grid_grow (&quad_filter_clip, &self->scale, &self->offset, &padded_clip))
+    return;
+  graphene_rect_inset_r (&quad_filter_clip, - padding.width, - padding.height, &padded_clip);
+  if (!gsk_rect_snap_to_grid_grow (&padded_clip, &self->scale, &self->offset, &padded_clip))
+    return;
+
+  image = gsk_gpu_get_child_as_image (self->frame,
+                                      0,
+                                      self->ccs,
+                                      &padded_clip,
+                                      &scale,
+                                      child,
+                                      0,
+                                      &tex_rect,
+                                      &tex_sampler);
   if (image == NULL)
     return;
 
   gsk_gpu_node_processor_blur_op (self,
-                                  &node->bounds,
-                                  graphene_point_zero (),
-                                  blur_radius,
+                                  &clip,
+                                  &quad_filter_clip,
+                                  &padded_clip,
+                                  &scale,
+                                  &scaled_sigma,
                                   NULL,
                                   image,
                                   gdk_memory_format_get_depth (gsk_gpu_image_get_format (image)),
-                                  &tex_rect);
+                                  &tex_rect,
+                                  tex_sampler);
 
   g_object_unref (image);
 }
 
 static void
-gsk_gpu_node_processor_add_shadow_node (GskGpuRenderPass *self,
-                                        GskRenderNode       *node)
+gsk_gpu_node_processor_add_shadow_node_slow (GskGpuRenderPass *self,
+                                             GskRenderNode    *node)
 {
   GskGpuImage *image;
-  graphene_rect_t clip_bounds, tex_rect;
+  graphene_rect_t clip, tex_rect;
+  GskGpuSampler tex_sampler;
   GskRenderNode *child;
   gsize i, n_shadows;
+
+  n_shadows = gsk_shadow_node_get_n_shadows (node);
+  child = gsk_shadow_node_get_child (node);
+  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip))
+    return;
+
+  gsk_gpu_frame_start_node (self->frame, child, 0);
+
+  for (i = 0; i < n_shadows; i++)
+    {
+      const GskShadowEntry *shadow = gsk_shadow_node_get_shadow_entry (node, i);
+      graphene_rect_t bounds;
+
+      gsk_rect_init_offset (&bounds, &child->bounds, &shadow->offset);
+
+      if (shadow->radius == 0)
+        {
+          if (!gsk_rect_intersection (&bounds, &clip, &bounds) ||
+              !gsk_rect_snap_to_grid_grow (&bounds, &self->scale, &self->offset, &bounds))
+            continue;
+          image = gsk_gpu_node_processor_get_node_as_image_untracked (self,
+                                                                      GSK_GPU_AS_IMAGE_MASK,
+                                                                      &GRAPHENE_RECT_INIT (
+                                                                          bounds.origin.x - shadow->offset.x,
+                                                                          bounds.origin.y - shadow->offset.y,
+                                                                          bounds.size.width,
+                                                                          bounds.size.height
+                                                                      ),
+                                                                      child,
+                                                                      &tex_rect,
+                                                                      &tex_sampler);
+          if (image == NULL)
+            continue;
+
+          gsk_gpu_colorize_op (self,
+                               self->ccs,
+                               gsk_gpu_color_states_find (self->ccs, &shadow->color),
+                               &bounds,
+                               image,
+                               tex_sampler,
+                               &GRAPHENE_RECT_INIT (
+                                   tex_rect.origin.x + shadow->offset.x,
+                                   tex_rect.origin.y + shadow->offset.y,
+                                   tex_rect.size.width,
+                                   tex_rect.size.height
+                               ),
+                               &shadow->color);
+          g_object_unref (image);
+        }
+      else
+        {
+          graphene_size_t sigma = GRAPHENE_SIZE_INIT (shadow->radius, shadow->radius);
+          graphene_rect_t padded_bounds;
+          graphene_size_t padding;
+
+          gsk_blur_node_get_padding (&sigma, &padding);
+          graphene_rect_inset_r (&bounds, - padding.width, - padding.height, &bounds);
+          if (!gsk_rect_intersection (&bounds, &clip, &bounds))
+            continue;
+          graphene_rect_inset_r (&bounds, - padding.width, - padding.height, &padded_bounds);
+          if (!gsk_rect_snap_to_grid_grow (&bounds, &self->scale, &self->offset, &bounds) ||
+              !gsk_rect_snap_to_grid_grow (&padded_bounds, &self->scale, &self->offset, &padded_bounds))
+            continue;
+
+          image = gsk_gpu_node_processor_get_node_as_image_untracked (self,
+                                                                      GSK_GPU_AS_IMAGE_MASK,
+                                                                      &GRAPHENE_RECT_INIT (
+                                                                          padded_bounds.origin.x - shadow->offset.x,
+                                                                          padded_bounds.origin.y - shadow->offset.y,
+                                                                          padded_bounds.size.width,
+                                                                          padded_bounds.size.height
+                                                                      ),
+                                                                      child,
+                                                                      &tex_rect,
+                                                                      &tex_sampler);
+          if (image == NULL)
+            continue;
+
+          gsk_gpu_node_processor_blur_op (self,
+                                          &bounds,
+                                          &bounds,
+                                          &padded_bounds,
+                                          &self->scale,
+                                          &sigma,
+                                          &shadow->color,
+                                          image,
+                                          gdk_memory_format_get_depth (gsk_gpu_image_get_format (image)),
+                                          &GRAPHENE_RECT_INIT (
+                                              tex_rect.origin.x + shadow->offset.x,
+                                              tex_rect.origin.y + shadow->offset.y,
+                                              tex_rect.size.width,
+                                              tex_rect.size.height
+                                          ),
+                                          tex_sampler);
+          g_object_unref (image);
+        }
+    }
+
+  gsk_gpu_node_processor_add_node_untracked (self, child);
+  gsk_gpu_frame_end_node (self->frame);
+}
+
+static void
+gsk_gpu_node_processor_add_shadow_node (GskGpuRenderPass *self,
+                                        GskRenderNode    *node)
+{
+  GskGpuImage *image;
+  graphene_rect_t clip, needed, tex_rect;
+  GskGpuSampler tex_sampler;
+  GskRenderNode *child;
+  gsize i, n_shadows;
+  float slow_needed;
 
   if (gsk_gpu_render_pass_has_opacity (self))
     {
@@ -2168,73 +2615,143 @@ gsk_gpu_node_processor_add_shadow_node (GskGpuRenderPass *self,
       return;
     }
 
+  if (!gsk_gpu_frame_should_optimize (self->frame, GSK_GPU_OPTIMIZE_SHADOW))
+    {
+      gsk_gpu_node_processor_add_shadow_node_slow (self, node);
+      return;
+    }
+
   n_shadows = gsk_shadow_node_get_n_shadows (node);
   child = gsk_shadow_node_get_child (node);
-  /* enlarge clip for shadow offsets */
-  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip_bounds))
+  if (!gsk_gpu_render_pass_get_clip_bounds (self, &clip))
     return;
-  clip_bounds = GRAPHENE_RECT_INIT (clip_bounds.origin.x - node->bounds.size.width + child->bounds.size.width - node->bounds.origin.x + child->bounds.origin.x,
-                                    clip_bounds.origin.y - node->bounds.size.height + child->bounds.size.height - node->bounds.origin.y + child->bounds.origin.y,
-                                    clip_bounds.size.width + node->bounds.size.width - child->bounds.size.width,
-                                    clip_bounds.size.height + node->bounds.size.height - child->bounds.size.height);
+
+  needed = child->bounds;
+  needed = GRAPHENE_RECT_INIT (clip.origin.x - node->bounds.size.width + child->bounds.size.width - node->bounds.origin.x + child->bounds.origin.x,
+                               clip.origin.y - node->bounds.size.height + child->bounds.size.height - node->bounds.origin.y + child->bounds.origin.y,
+                               clip.size.width + node->bounds.size.width - child->bounds.size.width,
+                               clip.size.height + node->bounds.size.height - child->bounds.size.height);
+  slow_needed = clip.size.width * clip.size.height;
+  for (i = 0; i < n_shadows; i++)
+    {
+      const GskShadowEntry *shadow = gsk_shadow_node_get_shadow_entry (node, i);
+
+      if (shadow->offset.x * self->scale.width != floor (shadow->offset.x * self->scale.width) ||
+          shadow->offset.y * self->scale.height != floor (shadow->offset.y * self->scale.height))
+        {
+          /* would result in not pixel-aligned shadows */
+          gsk_gpu_node_processor_add_shadow_node_slow (self, node);
+          return;
+        }
+      if (shadow->radius)
+        {
+          graphene_size_t padding;
+          gsk_blur_node_get_padding (&GRAPHENE_SIZE_INIT (shadow->radius, shadow->radius), &padding);
+          slow_needed += (clip.size.width + 2 * padding.width) * (clip.size.height + 2 * padding.height);
+        }
+      else
+        slow_needed += clip.size.width * clip.size.height;
+    }
+  if (needed.size.width * needed.size.height > slow_needed)
+    {
+      /* We'd need to get more pixels than if we drew each shadow on its own */
+      gsk_gpu_node_processor_add_shadow_node_slow (self, node);
+      return;
+    }
+
+  if (!gsk_rect_snap_to_grid_grow (&needed, &self->scale, &self->offset, &needed))
+    return;
 
   image = gsk_gpu_node_processor_get_node_as_image (self,
-                                                    GSK_GPU_AS_IMAGE_SAMPLED_OUT_OF_BOUNDS,
-                                                    &clip_bounds, 
+                                                    0,
+                                                    &needed,
                                                     child,
                                                     0,
-                                                    &tex_rect);
+                                                    &tex_rect,
+                                                    &tex_sampler);
   if (image == NULL)
     return;
 
   for (i = 0; i < n_shadows; i++)
     {
       const GskShadowEntry *shadow = gsk_shadow_node_get_shadow_entry (node, i);
+      graphene_rect_t bounds;
+
+      gsk_rect_init_offset (&bounds, &child->bounds, &shadow->offset);
 
       if (shadow->radius == 0)
         {
-          GskGpuRenderPassTranslateStorage storage;
+          if (!gsk_rect_intersection (&bounds, &clip, &bounds) ||
+              !gsk_rect_snap_to_grid_grow (&bounds, &self->scale, &self->offset, &bounds))
+            continue;
 
-          gsk_gpu_render_pass_push_translate (self, &shadow->offset, &storage);
           gsk_gpu_colorize_op (self,
                                self->ccs,
                                gsk_gpu_color_states_find (self->ccs, &shadow->color),
-                               &tex_rect,
+                               &bounds,
                                image,
-                               GSK_GPU_SAMPLER_TRANSPARENT,
-                               &tex_rect,
+                               tex_sampler,
+                               &GRAPHENE_RECT_INIT (
+                                   tex_rect.origin.x + shadow->offset.x,
+                                   tex_rect.origin.y + shadow->offset.y,
+                                   tex_rect.size.width,
+                                   tex_rect.size.height
+                               ),
                                &shadow->color);
-          gsk_gpu_render_pass_pop_translate (self, &storage);
         }
       else
         {
-          graphene_rect_t bounds;
-          float clip_radius = gsk_cairo_blur_compute_pixels (0.5 * shadow->radius);
-          graphene_rect_inset_r (&child->bounds, - clip_radius, - clip_radius, &bounds);
+          graphene_size_t sigma = GRAPHENE_SIZE_INIT (shadow->radius, shadow->radius);
+          graphene_rect_t padded_bounds;
+          graphene_size_t padding;
+
+          gsk_blur_node_get_padding (&sigma, &padding);
+          graphene_rect_inset_r (&bounds, - padding.width, - padding.height, &bounds);
+          if (!gsk_rect_intersection (&bounds, &clip, &bounds) ||
+              !gsk_rect_snap_to_grid_grow (&bounds, &self->scale, &self->offset, &bounds))
+            continue;
+
+          graphene_rect_inset_r (&bounds, - padding.width, - padding.height, &padded_bounds);
+          if (!gsk_rect_snap_to_grid_grow (&padded_bounds, &self->scale, &self->offset, &padded_bounds))
+            continue;
           gsk_gpu_node_processor_blur_op (self,
                                           &bounds,
-                                          &shadow->offset,
-                                          shadow->radius,
+                                          &bounds,
+                                          &padded_bounds,
+                                          &self->scale,
+                                          &sigma,
                                           &shadow->color,
                                           image,
                                           gdk_memory_format_get_depth (gsk_gpu_image_get_format (image)),
-                                          &tex_rect);
+                                          &GRAPHENE_RECT_INIT (
+                                              tex_rect.origin.x + shadow->offset.x,
+                                              tex_rect.origin.y + shadow->offset.y,
+                                              tex_rect.size.width,
+                                              tex_rect.size.height
+                                          ),
+                                          tex_sampler);
         }
     }
 
-  gsk_gpu_texture_op (self,
-                      self->ccs,
-                      &tex_rect,
-                      image,
-                      GSK_GPU_SAMPLER_DEFAULT,
-                      &tex_rect);
+  if (gsk_rect_intersection (&clip, &child->bounds, &clip) &&
+      gsk_rect_snap_to_grid_grow (&clip, &self->scale, &self->offset, &clip))
+    {
+      if (gsk_rect_contains_rect (&tex_rect, &clip))
+        tex_sampler = GSK_GPU_SAMPLER_DEFAULT;
+      gsk_gpu_texture_op (self,
+                          self->ccs,
+                          &clip,
+                          image,
+                          tex_sampler,
+                          &tex_rect);
+  }
 
   g_object_unref (image);
 }
 
 static void
 gsk_gpu_node_processor_add_gl_shader_node (GskGpuRenderPass *self,
-                                           GskRenderNode       *node)
+                                           GskRenderNode    *node)
 {
   gsk_gpu_color_op (self,
                     self->ccs,
@@ -2245,27 +2762,33 @@ gsk_gpu_node_processor_add_gl_shader_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_blend_node (GskGpuRenderPass *self,
-                                       GskRenderNode       *node)
+                                       GskRenderNode    *node)
 {
   GskRenderNode *bottom_child, *top_child;
-  graphene_rect_t bottom_rect, top_rect;
+  graphene_rect_t clip_bounds, bottom_rect, top_rect;
   GskGpuImage *bottom_image, *top_image;
+  GskGpuSampler bottom_sampler, top_sampler;
+
+  if (!gsk_gpu_node_processor_clip_node_bounds_and_snap_to_grid (self, node, &clip_bounds))
+    return;
 
   bottom_child = gsk_blend_node_get_bottom_child (node);
   top_child = gsk_blend_node_get_top_child (node);
 
   bottom_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                            0,
-                                                           NULL,
+                                                           &clip_bounds,
                                                            bottom_child,
                                                            0,
-                                                           &bottom_rect);
+                                                           &bottom_rect,
+                                                           &bottom_sampler);
   top_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                         0,
-                                                        NULL,
+                                                        &clip_bounds,
                                                         top_child,
                                                         1,
-                                                        &top_rect);
+                                                        &top_rect,
+                                                        &top_sampler);
 
   if (bottom_image == NULL)
     {
@@ -2273,12 +2796,16 @@ gsk_gpu_node_processor_add_blend_node (GskGpuRenderPass *self,
         return;
 
       bottom_image = g_object_ref (top_image);
-      bottom_rect = *graphene_rect_zero ();
+      bottom_rect = node->bounds;
+      bottom_rect.origin.x -= 2 * bottom_rect.size.width;
+      bottom_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
     }
   else if (top_image == NULL)
     {
       top_image = g_object_ref (bottom_image);
-      top_rect = *graphene_rect_zero ();
+      top_rect = node->bounds;
+      top_rect.origin.x -= 2 * top_rect.size.width;
+      top_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
     }
 
   gsk_gpu_blend_mode_op (self,
@@ -2286,9 +2813,9 @@ gsk_gpu_node_processor_add_blend_node (GskGpuRenderPass *self,
                          gsk_blend_node_get_color_state (node),
                          &node->bounds,
                          bottom_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         bottom_sampler,
                          top_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         top_sampler,
                          gsk_blend_node_get_blend_mode (node),
                          &bottom_rect,
                          &top_rect);
@@ -2299,49 +2826,72 @@ gsk_gpu_node_processor_add_blend_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_arithmetic_node (GskGpuRenderPass *self,
-                                            GskRenderNode       *node)
+                                            GskRenderNode    *node)
 {
   const float *k;
   GskRenderNode *first_child, *second_child;
-  graphene_rect_t bounds, first_rect, second_rect;
+  graphene_rect_t bounds, clip_bounds, first_rect, second_rect;
   GskGpuImage *first_image, *second_image;
+  GskGpuSampler first_sampler, second_sampler;
 
   k = gsk_arithmetic_node_get_factors (node);
   if (!gsk_gpu_node_processor_clip_bounds (self,
-                                           &node->bounds,
+                                           gsk_arithmetic_node_get_clip (node),
                                            gsk_arithmetic_node_get_snap (node),
-                                           &bounds))
+                                           &bounds) ||
+      !gsk_rect_snap_to_grid_grow (&bounds, &self->scale, &self->offset, &clip_bounds))
     return;
-
 
   first_child = gsk_arithmetic_node_get_first_child (node);
   second_child = gsk_arithmetic_node_get_second_child (node);
 
   first_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                           0,
-                                                          NULL,
+                                                          &clip_bounds,
                                                           first_child,
                                                           0,
-                                                          &first_rect);
+                                                          &first_rect,
+                                                          &first_sampler);
   second_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                            0,
-                                                           NULL,
+                                                           &clip_bounds,
                                                            second_child,
                                                            1,
-                                                           &second_rect);
+                                                           &second_rect,
+                                                           &second_sampler);
 
   if (first_image == NULL)
     {
       if (second_image == NULL)
-        return;
+        {
+          float k3 = CLAMP (k[3], 0, 1);
+          GdkColorState *acs = gsk_arithmetic_node_get_color_state (node);
+
+          if (k3 <= 0)
+            return;
+
+          gsk_gpu_color_op (self,
+                            self->ccs,
+                            GDK_IS_DEFAULT_COLOR_STATE (acs) ? acs : self->ccs,
+                            &clip_bounds,
+                            &(GdkColor) {
+                                .color_state = acs,
+                                .values = { k3, k3, k3, k3 }
+                            });
+          return;
+        }
 
       first_image = g_object_ref (second_image);
-      first_rect = *graphene_rect_zero ();
+      first_rect = clip_bounds;
+      first_rect.origin.x -= 2 * first_rect.size.width;
+      first_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
     }
   else if (second_image == NULL)
     {
       second_image = g_object_ref (first_image);
-      second_rect = *graphene_rect_zero ();
+      second_rect = clip_bounds;
+      second_rect.origin.x -= 2 * second_rect.size.width;
+      second_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
     }
 
   gsk_gpu_arithmetic_op (self,
@@ -2349,9 +2899,9 @@ gsk_gpu_node_processor_add_arithmetic_node (GskGpuRenderPass *self,
                          gsk_arithmetic_node_get_color_state (node),
                          &bounds,
                          first_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         first_sampler,
                          second_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         second_sampler,
                          &first_rect,
                          &second_rect,
                          k[0], k[1], k[2], k[3]);
@@ -2362,13 +2912,18 @@ gsk_gpu_node_processor_add_arithmetic_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
-                                            GskRenderNode       *node)
+                                            GskRenderNode    *node)
 {
   GskGpuRenderPassOpacityStorage storage;
   GskRenderNode *start_child, *end_child;
   graphene_rect_t start_rect, end_rect;
   GskGpuImage *start_image, *end_image;
+  GskGpuSampler start_sampler, end_sampler;
+  graphene_rect_t clip_bounds;
   float progress;
+
+  if (!gsk_gpu_node_processor_clip_node_bounds_and_snap_to_grid (self, node, &clip_bounds))
+    return;
 
   start_child = gsk_cross_fade_node_get_start_child (node);
   end_child = gsk_cross_fade_node_get_end_child (node);
@@ -2387,16 +2942,18 @@ gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
 
   start_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                           0,
-                                                          NULL,
+                                                          &clip_bounds,
                                                           start_child,
                                                           0,
-                                                          &start_rect);
+                                                          &start_rect,
+                                                          &start_sampler);
   end_image = gsk_gpu_node_processor_get_node_as_image (self,
                                                         0,
-                                                        NULL,
+                                                        &clip_bounds,
                                                         end_child,
                                                         1,
-                                                        &end_rect);
+                                                        &end_rect,
+                                                        &end_sampler);
 
   if (start_image == NULL)
     {
@@ -2409,7 +2966,7 @@ gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
       gsk_gpu_node_processor_image_op (self,
                                        end_image,
                                        self->ccs,
-                                       GSK_GPU_SAMPLER_DEFAULT,
+                                       end_sampler,
                                        &end_child->bounds,
                                        &end_rect);
       gsk_gpu_render_pass_pop_opacity (self,
@@ -2426,7 +2983,7 @@ gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
       gsk_gpu_node_processor_image_op (self,
                                        start_image,
                                        self->ccs,
-                                       GSK_GPU_SAMPLER_DEFAULT,
+                                       start_sampler,
                                        &start_child->bounds,
                                        &start_rect);
       gsk_gpu_render_pass_pop_opacity (self,
@@ -2440,9 +2997,9 @@ gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
                          self->ccs,
                          &node->bounds,
                          start_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         start_sampler,
                          end_image,
-                         GSK_GPU_SAMPLER_DEFAULT,
+                         end_sampler,
                          &start_rect,
                          &end_rect,
                          progress);
@@ -2453,19 +3010,21 @@ gsk_gpu_node_processor_add_cross_fade_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_displacement_node (GskGpuRenderPass *self,
-                                              GskRenderNode       *node)
+                                              GskRenderNode    *node)
 {
-  graphene_rect_t bounds, child_bounds, displacement_rect, child_rect;
+  graphene_rect_t clip, bounds, child_bounds, displacement_rect, child_rect;
   GskRenderNode *displacement_child, *child;
   GskGpuImage *displacement_image, *child_image;
+  GskGpuSampler displacement_sampler, child_sampler;
   const graphene_size_t *max;
   const GdkColorChannel *channels;
   const graphene_point_t *offset;
 
   if (!gsk_gpu_node_processor_clip_bounds (self,
-                                           &node->bounds,
+                                           gsk_displacement_node_get_clip (node),
                                            gsk_displacement_node_get_snap (node),
-                                           &bounds))
+                                           &clip) ||
+      !gsk_rect_snap_to_grid_grow (&clip, &self->scale, &self->offset, &bounds))
     return;
 
   displacement_child = gsk_displacement_node_get_displacement (node);
@@ -2481,7 +3040,8 @@ gsk_gpu_node_processor_add_displacement_node (GskGpuRenderPass *self,
                                                           &child_bounds,
                                                           child,
                                                           0,
-                                                          &child_rect);
+                                                          &child_rect,
+                                                          &child_sampler);
   if (child_image == NULL)
     return;
 
@@ -2490,7 +3050,8 @@ gsk_gpu_node_processor_add_displacement_node (GskGpuRenderPass *self,
                                                                  &bounds,
                                                                  displacement_child,
                                                                  1,
-                                                                 &displacement_rect);
+                                                                 &displacement_rect,
+                                                                 &displacement_sampler);
   if (displacement_image == NULL)
     return; /* technically we have to render TRANSPARENT everywhere */
 
@@ -2498,9 +3059,9 @@ gsk_gpu_node_processor_add_displacement_node (GskGpuRenderPass *self,
                            self->ccs,
                            &bounds,
                            displacement_image,
-                           GSK_GPU_SAMPLER_TRANSPARENT,
+                           displacement_sampler,
                            child_image,
-                           GSK_GPU_SAMPLER_TRANSPARENT,
+                           child_sampler,
                            &displacement_rect,
                            &child_rect,
                            channels[0],
@@ -2515,10 +3076,11 @@ gsk_gpu_node_processor_add_displacement_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
-                                      GskRenderNode       *node)
+                                      GskRenderNode    *node)
 {
   GskRenderNode *source_child, *mask_child;
   GskGpuImage *mask_image;
+  GskGpuSampler mask_sampler;
   graphene_rect_t bounds, mask_rect;
   GskMaskMode mask_mode;
 
@@ -2530,11 +3092,14 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
     return;
 
   mask_image = gsk_gpu_node_processor_get_node_as_image (self,
-                                                         0,
+                                                         (mask_mode == GSK_MASK_MODE_ALPHA ||
+                                                          mask_mode == GSK_MASK_MODE_INVERTED_ALPHA) ?
+                                                         GSK_GPU_AS_IMAGE_MASK : 0,
                                                          &bounds,
                                                          mask_child,
                                                          1,
-                                                         &mask_rect);
+                                                         &mask_rect,
+                                                         &mask_sampler);
   if (mask_image == NULL)
     {
       if (mask_mode == GSK_MASK_MODE_INVERTED_ALPHA)
@@ -2552,7 +3117,7 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
                                gsk_gpu_color_states_find (self->ccs, color),
                                &bounds,
                                mask_image,
-                               GSK_GPU_SAMPLER_DEFAULT,
+                               mask_sampler,
                                &mask_rect,
                                color);
         }
@@ -2563,6 +3128,7 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
           gsk_gpu_render_pass_push_clip_mask (self,
                                               &bounds,
                                               mask_image,
+                                              mask_sampler,
                                               &mask_rect,
                                               !gsk_render_node_is_bilevel_opacity (mask_child),
                                               &storage);
@@ -2573,6 +3139,7 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
   else
     {
       GskGpuImage *source_image;
+      GskGpuSampler source_sampler;
       graphene_rect_t source_rect;
 
       source_image = gsk_gpu_node_processor_get_node_as_image (self,
@@ -2580,7 +3147,8 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
                                                                &bounds,
                                                                source_child,
                                                                0,
-                                                               &source_rect);
+                                                               &source_rect,
+                                                               &source_sampler);
       if (source_image == NULL)
         {
           g_object_unref (mask_image);
@@ -2591,9 +3159,9 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
                        self->ccs,
                        &bounds,
                        source_image,
-                       GSK_GPU_SAMPLER_DEFAULT,
+                       source_sampler,
                        mask_image,
-                       GSK_GPU_SAMPLER_DEFAULT,
+                       mask_sampler,
                        mask_mode,
                        &source_rect,
                        &mask_rect);
@@ -2606,7 +3174,7 @@ gsk_gpu_node_processor_add_mask_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_glyph_node (GskGpuRenderPass *self,
-                                       GskRenderNode       *node)
+                                       GskRenderNode    *node)
 {
   GskGpuCache *cache;
   const PangoGlyphInfo *glyphs;
@@ -2724,28 +3292,29 @@ gsk_gpu_node_processor_add_glyph_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_color_matrix_node (GskGpuRenderPass *self,
-                                              GskRenderNode       *node)
+                                              GskRenderNode    *node)
 {
-  GskGpuImage *image;
   GskRenderNode *child;
-  const graphene_matrix_t *color_matrix;
-  graphene_rect_t tex_rect, bounds;
-
-  child = gsk_color_matrix_node_get_child (node);
-  color_matrix = gsk_color_matrix_node_get_color_matrix (node);
+  GskGpuImage *image;
+  graphene_rect_t tex_rect, clip, bounds;
+  GskGpuSampler tex_sampler;
 
   if (!gsk_gpu_node_processor_clip_bounds (self,
-                                           &node->bounds,
+                                           gsk_color_matrix_node_get_clip (node),
                                            gsk_color_matrix_node_get_snap (node),
-                                           &bounds))
+                                           &clip) ||
+      !gsk_rect_snap_to_grid_grow (&clip, &self->scale, &self->offset, &bounds))
     return;
+
+  child = gsk_color_matrix_node_get_child (node);
 
   image = gsk_gpu_node_processor_get_node_as_image (self,
                                                     0,
-                                                    NULL,
+                                                    &bounds,
                                                     child,
                                                     0,
-                                                    &tex_rect);
+                                                    &tex_rect,
+                                                    &tex_sampler);
   if (image == NULL)
     {
       GdkColor color;
@@ -2760,7 +3329,7 @@ gsk_gpu_node_processor_add_color_matrix_node (GskGpuRenderPass *self,
       gsk_gpu_color_op (self,
                         self->ccs,
                         gsk_gpu_color_states_find (self->ccs, &color),
-                        &bounds,
+                        &clip,
                         &color);
       gdk_color_finish (&color);
 
@@ -2770,10 +3339,10 @@ gsk_gpu_node_processor_add_color_matrix_node (GskGpuRenderPass *self,
   gsk_gpu_color_matrix_op (self,
                            self->ccs,
                            gsk_color_matrix_node_get_color_state (node),
-                           &bounds,
+                           &clip,
                            image,
-                           GSK_GPU_SAMPLER_DEFAULT,
-                           color_matrix,
+                           tex_sampler,
+                           gsk_color_matrix_node_get_color_matrix (node),
                            gsk_color_matrix_node_get_color_offset (node),
                            &tex_rect);
 
@@ -2820,25 +3389,33 @@ copy_component_transfer (const GskComponentTransfer *transfer,
 
 static void
 gsk_gpu_node_processor_add_component_transfer_node (GskGpuRenderPass *self,
-                                                    GskRenderNode       *node)
+                                                    GskRenderNode    *node)
 {
   GskGpuImage *image;
   GskRenderNode *child;
-  graphene_rect_t tex_rect;
+  graphene_rect_t clip_bounds, tex_rect;
+  GskGpuSampler tex_sampler;
   float params[4];
   graphene_vec4_t params_vec[4];
   float table[32];
   graphene_vec4_t table_vec[8];
   guint i, n;
 
+  if (!gsk_gpu_node_processor_clip_bounds (self,
+                                           gsk_component_transfer_node_get_clip (node),
+                                           gsk_component_transfer_node_get_snap (node),
+                                           &clip_bounds))
+    return;
+
   child = gsk_component_transfer_node_get_child (node);
 
   image = gsk_gpu_node_processor_get_node_as_image (self,
                                                     0,
-                                                    NULL,
+                                                    &clip_bounds,
                                                     child,
                                                     0,
-                                                    &tex_rect);
+                                                    &tex_rect,
+                                                    &tex_sampler);
   if (image == NULL)
     return;
 
@@ -2859,9 +3436,9 @@ gsk_gpu_node_processor_add_component_transfer_node (GskGpuRenderPass *self,
   gsk_gpu_component_transfer_op (self,
                                  self->ccs,
                                  gsk_component_transfer_node_get_color_state (node),
-                                 &node->bounds,
+                                 &clip_bounds,
                                  image,
-                                 GSK_GPU_SAMPLER_DEFAULT,
+                                 tex_sampler,
                                  &params_vec[0],
                                  &params_vec[1],
                                  &params_vec[2],
@@ -2881,17 +3458,18 @@ gsk_gpu_node_processor_add_component_transfer_node (GskGpuRenderPass *self,
 }
 
 static void
-gsk_gpu_node_processor_repeat_tile (GskGpuRenderPass    *self,
-                                    const graphene_rect_t  *rect,
-                                    float                   x,
-                                    gboolean                snap_x,
-                                    float                   y,
-                                    gboolean                snap_y,
-                                    GskRenderNode          *child,
-                                    const graphene_rect_t  *child_bounds)
+gsk_gpu_node_processor_repeat_tile (GskGpuRenderPass      *self,
+                                    const graphene_rect_t *rect,
+                                    float                  x,
+                                    gboolean               snap_x,
+                                    float                  y,
+                                    gboolean               snap_y,
+                                    GskRenderNode         *child,
+                                    const graphene_rect_t *child_bounds)
 {
   GskGpuImage *image;
   graphene_rect_t clipped_child_bounds, offset_rect;
+  GskGpuSampler ignored_sampler;
 
   gsk_rect_init_offset (&offset_rect,
                         rect,
@@ -2925,7 +3503,8 @@ gsk_gpu_node_processor_repeat_tile (GskGpuRenderPass    *self,
                                                     &clipped_child_bounds,
                                                     child,
                                                     0,
-                                                    &clipped_child_bounds);
+                                                    &clipped_child_bounds,
+                                                    &ignored_sampler);
   g_return_if_fail (image);
 
   gsk_gpu_texture_op (self,
@@ -2945,7 +3524,7 @@ gsk_gpu_node_processor_repeat_tile (GskGpuRenderPass    *self,
 
 static void
 gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
-                                        GskRenderNode       *node)
+                                        GskRenderNode    *node)
 {
   GskRenderNode *child;
   graphene_rect_t child_bounds, bounds;
@@ -2990,6 +3569,7 @@ gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
     {
       graphene_rect_t clipped_child_bounds;
       GskGpuImage *image;
+      GskGpuSampler ignored_sampler;
 
       gsk_repeat_node_compute_rect_for_pad (&bounds,
                                             &child_bounds,
@@ -3001,7 +3581,8 @@ gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
                                                         &clipped_child_bounds,
                                                         child,
                                                         0,
-                                                        &clipped_child_bounds);
+                                                        &clipped_child_bounds,
+                                                        &ignored_sampler);
       g_return_if_fail (image);
       gsk_gpu_texture_op (self,
                           self->ccs,
@@ -3016,6 +3597,7 @@ gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
       graphene_rect_t clipped_child_bounds, snapped_child_bounds;
       graphene_point_t pos;
       GskGpuImage *image;
+      GskGpuSampler ignored_sampler;
 
       gsk_repeat_node_compute_rect_for_reflect (&bounds,
                                                 &child_bounds,
@@ -3039,7 +3621,8 @@ gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
                                                         &clipped_child_bounds,
                                                         child,
                                                         0,
-                                                        &clipped_child_bounds);
+                                                        &clipped_child_bounds,
+                                                        &ignored_sampler);
       g_return_if_fail (image);
       clipped_child_bounds.origin = pos;
       gsk_gpu_texture_op (self,
@@ -3159,20 +3742,167 @@ gsk_gpu_node_processor_add_repeat_node (GskGpuRenderPass *self,
     }
 }
 
+static GskGpuImage *
+gsk_gpu_node_processor_get_repeat_node_as_image (GskGpuFrame           *frame,
+                                                 GskGpuAsImageFlags     flags,
+                                                 GdkColorState         *ccs,
+                                                 const graphene_rect_t *clip_bounds,
+                                                 const graphene_size_t *scale,
+                                                 GskRenderNode         *node,
+                                                 graphene_rect_t       *out_bounds,
+                                                 GskGpuSampler         *out_sampler)
+              {
+  graphene_rect_t child_bounds, bounds;
+  GskRenderNode *child;
+  GskRectSnap snap, child_snap;
+  GskRepeat repeat;
+
+  snap = gsk_repeat_node_get_snap (node);
+  child = gsk_repeat_node_get_child (node);
+  child_bounds = *gsk_repeat_node_get_child_bounds (node);
+  child_snap = gsk_repeat_node_get_child_snap (node);
+  repeat = gsk_repeat_node_get_repeat (node);
+  if (!gsk_rect_snap_to_grid (&node->bounds, snap, scale, &clip_bounds->origin, &bounds) ||
+      !gsk_rect_snap_to_grid (&child_bounds, child_snap, scale, &clip_bounds->origin, &child_bounds))
+    return NULL;
+  if (gsk_rect_contains_rect (&child_bounds, clip_bounds) &&
+      gsk_rect_contains_rect (&bounds, clip_bounds))
+    return gsk_gpu_get_child_as_image (frame,
+                                       flags,
+                                       ccs,
+                                       clip_bounds,
+                                       scale,
+                                       child,
+                                       0,
+                                       out_bounds,
+                                       out_sampler);
+
+  if (repeat == GSK_REPEAT_NONE)
+    {
+      if (gsk_rect_contains_rect (&child->bounds, &child_bounds) &&
+          gsk_rect_contains_rect (&bounds, clip_bounds))
+        return gsk_gpu_get_child_as_image (frame, flags, ccs, clip_bounds, scale, child, 0, out_bounds, out_sampler);
+      else
+        return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+    }
+
+  if ((flags & GSK_GPU_AS_IMAGE_EXACT_SIZE) &&
+      !gsk_rect_equal (clip_bounds, &child_bounds))
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+
+  /* We can't rewrite the repeat mode if we need to provide transparency for our bounds */
+  if (!gsk_rect_contains_rect (&bounds, clip_bounds))
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+
+  switch (repeat)
+    {
+      case GSK_REPEAT_PAD:
+        {
+          graphene_rect_t clipped_child_bounds;
+          GskGpuImage *result;
+
+          gsk_repeat_node_compute_rect_for_pad (&bounds,
+                                                &child_bounds,
+                                                &clipped_child_bounds);
+          if (!gsk_rect_snap_to_grid_grow (&clipped_child_bounds, scale, &clip_bounds->origin, &clipped_child_bounds))
+            return NULL;
+          result = gsk_gpu_get_child_as_image (frame,
+                                               flags | GSK_GPU_AS_IMAGE_EXACT_SIZE,
+                                               ccs,
+                                               &clipped_child_bounds,
+                                               scale,
+                                               child,
+                                               0,
+                                               out_bounds,
+                                               out_sampler);
+          *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+          return result;
+        }
+
+      case GSK_REPEAT_REPEAT:
+        {
+          GskGpuImage *result;
+
+          /* don't create images larger than necessary */
+          if (child_bounds.size.width > clip_bounds->size.width ||
+              child_bounds.size.height > clip_bounds->size.height)
+            break;
+
+          result = gsk_gpu_get_child_as_image (frame,
+                                               flags | GSK_GPU_AS_IMAGE_EXACT_SIZE,
+                                               ccs,
+                                               &child_bounds,
+                                               scale,
+                                               child,
+                                               0,
+                                               out_bounds,
+                                               out_sampler);
+          *out_sampler = GSK_GPU_SAMPLER_REPEAT;
+          return result;
+        }
+
+      case GSK_REPEAT_REFLECT:
+        {
+          graphene_rect_t clipped_child_bounds, snapped_child_bounds;
+          graphene_point_t pos;
+          GskGpuImage *result;
+
+          gsk_repeat_node_compute_rect_for_reflect (clip_bounds,
+                                                    &child_bounds,
+                                                    &clipped_child_bounds,
+                                                    &pos);
+          if (!gsk_rect_snap_to_grid_grow (&clipped_child_bounds, scale, &clip_bounds->origin, &snapped_child_bounds))
+            return NULL;
+          if (gsk_rect_contains_rect (&child_bounds, &snapped_child_bounds))
+            {
+              pos.x += snapped_child_bounds.origin.x - clipped_child_bounds.origin.x;
+              pos.y += snapped_child_bounds.origin.y - clipped_child_bounds.origin.y;
+              clipped_child_bounds = snapped_child_bounds;
+            }
+
+          result = gsk_gpu_get_child_as_image (frame,
+                                               flags | GSK_GPU_AS_IMAGE_EXACT_SIZE,
+                                               ccs,
+                                               &clipped_child_bounds,
+                                               scale,
+                                               child,
+                                               0,
+                                               out_bounds,
+                                               out_sampler);
+          out_bounds->origin = pos;
+          *out_sampler = GSK_GPU_SAMPLER_REFLECT;
+          return result;
+        }
+
+      case GSK_REPEAT_NONE:
+      default:
+        g_assert_not_reached ();
+        break;
+    }
+  
+  return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+}
+
 static void
 gsk_gpu_node_processor_add_fill_node (GskGpuRenderPass *self,
-                                      GskRenderNode       *node)
+                                      GskRenderNode    *node)
 {
   graphene_rect_t clip_bounds;
   GskGpuImage *mask_image;
   GskRenderNode *child;
   graphene_rect_t mask_rect;
   GskGpuCache *cache;
+  GdkColor cache_color;
+  const GdkColor *color;
 
   if (!gsk_gpu_node_processor_clip_node_bounds_and_snap_to_grid (self, node, &clip_bounds))
     return;
 
   child = gsk_fill_node_get_child (node);
+  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE)
+    color = gsk_color_node_get_gdk_color (child);
+  else
+    color = NULL;
 
   cache = gsk_gpu_device_get_cache (gsk_gpu_frame_get_device (self->frame));
 
@@ -3183,14 +3913,14 @@ gsk_gpu_node_processor_add_fill_node (GskGpuRenderPass *self,
                                            self->modelview,
                                            gsk_fill_node_get_path (node),
                                            gsk_fill_node_get_fill_rule (node),
-                                           &mask_rect);
+                                           color && gdk_color_is_opaque (color) ? color : NULL,
+                                           &mask_rect,
+                                           &cache_color);
   if (mask_image == NULL)
     return;
 
-  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE)
+  if (color)
     {
-      const GdkColor *color = gsk_color_node_get_gdk_color (child);
-
       gsk_gpu_colorize_op (self,
                            self->ccs,
                            gsk_gpu_color_states_find (self->ccs, color),
@@ -3204,28 +3934,110 @@ gsk_gpu_node_processor_add_fill_node (GskGpuRenderPass *self,
     {
       GskGpuRenderPassClipStorage storage;
 
-      gsk_gpu_render_pass_push_clip_mask (self, &clip_bounds, mask_image, &mask_rect, FALSE, &storage);
+      gsk_gpu_render_pass_push_clip_mask (self,
+                                          &clip_bounds,
+                                          mask_image,
+                                          GSK_GPU_SAMPLER_DEFAULT,
+                                          &mask_rect,
+                                          FALSE,
+                                          &storage);
       gsk_gpu_node_processor_add_node (self, child, 0);
       gsk_gpu_render_pass_pop_clip_mask (self, &storage);
     }
 
   g_object_unref (mask_image);
+  gdk_color_finish (&cache_color);
+}
+
+static GskGpuImage *
+gsk_gpu_get_fill_node_as_image (GskGpuFrame           *frame,
+                                GskGpuAsImageFlags     flags,
+                                GdkColorState         *ccs,
+                                const graphene_rect_t *clip_bounds,
+                                const graphene_size_t *scale,
+                                GskRenderNode         *node,
+                                graphene_rect_t       *out_bounds,
+                                GskGpuSampler         *out_sampler)
+{
+  GskGpuImage *image;
+  GskRenderNode *child;
+  GskGpuCache *cache;
+  GdkColor cache_color;
+  graphene_rect_t tex_rect;
+  const GdkColor *color;
+
+  child = gsk_fill_node_get_child (node);
+  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE &&
+      gdk_color_is_opaque (color = gsk_color_node_get_gdk_color (child)))
+    {
+      /* assignment happened in if branch for 2nd check */
+    }
+  else if ((flags & GSK_GPU_AS_IMAGE_MASK) && gsk_render_node_is_fully_opaque (child))
+    {
+      color = NULL;
+    }
+  else
+    {
+      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+    }
+
+  if (color != NULL && !gdk_color_state_equal (color->color_state, ccs))
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+
+  cache = gsk_gpu_device_get_cache (gsk_gpu_frame_get_device (frame));
+  image = gsk_gpu_cached_fill_lookup (cache,
+                                      frame,
+                                      scale,
+                                      clip_bounds,
+                                      NULL,
+                                      gsk_fill_node_get_path (node),
+                                      gsk_fill_node_get_fill_rule (node),
+                                      color,
+                                      &tex_rect,
+                                      &cache_color);
+  if (image == NULL)
+    return NULL;
+
+  if ((color != NULL && !gdk_color_equal (&cache_color, color)) ||
+      !gsk_rect_contains_rect (clip_bounds, &tex_rect) ||
+      ((flags & GSK_GPU_AS_IMAGE_EXACT_SIZE) &&
+       !gsk_rect_equal (clip_bounds, &tex_rect)))
+    {
+      g_object_unref (image);
+      gdk_color_finish (&cache_color);
+      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+    }
+
+  gdk_color_finish (&cache_color);
+  *out_bounds = tex_rect;
+  if (gsk_rect_contains_rect (&tex_rect, clip_bounds))
+    *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+  else
+    *out_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
+
+  return image;
 }
 
 static void
 gsk_gpu_node_processor_add_stroke_node (GskGpuRenderPass *self,
-                                        GskRenderNode       *node)
+                                        GskRenderNode    *node)
 {
   graphene_rect_t clip_bounds;
   GskGpuImage *mask_image;
   GskRenderNode *child;
   graphene_rect_t mask_rect;
   GskGpuCache *cache;
+  GdkColor cache_color;
+  const GdkColor *color;
 
   if (!gsk_gpu_node_processor_clip_node_bounds_and_snap_to_grid (self, node, &clip_bounds))
     return;
 
   child = gsk_stroke_node_get_child (node);
+  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE)
+    color = gsk_color_node_get_gdk_color (child);
+  else
+    color = NULL;
 
   cache = gsk_gpu_device_get_cache (gsk_gpu_frame_get_device (self->frame));
 
@@ -3236,14 +4048,14 @@ gsk_gpu_node_processor_add_stroke_node (GskGpuRenderPass *self,
                                              self->modelview,
                                              gsk_stroke_node_get_path (node),
                                              gsk_stroke_node_get_stroke (node),
-                                             &mask_rect);
+                                             color && gdk_color_is_opaque (color) ? color : NULL,
+                                             &mask_rect,
+                                             &cache_color);
   if (mask_image == NULL)
     return;
 
-  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE)
+  if (color)
     {
-      const GdkColor *color = gsk_color_node_get_gdk_color (child);
-
       gsk_gpu_colorize_op (self,
                            self->ccs,
                            gsk_gpu_color_states_find (self->ccs, color),
@@ -3257,17 +4069,93 @@ gsk_gpu_node_processor_add_stroke_node (GskGpuRenderPass *self,
     {
       GskGpuRenderPassClipStorage storage;
 
-      gsk_gpu_render_pass_push_clip_mask (self, &clip_bounds, mask_image, &mask_rect, FALSE, &storage);
+      gsk_gpu_render_pass_push_clip_mask (self,
+                                          &clip_bounds,
+                                          mask_image,
+                                          GSK_GPU_SAMPLER_DEFAULT,
+                                          &mask_rect,
+                                          FALSE,
+                                          &storage);
       gsk_gpu_node_processor_add_node (self, child, 0);
       gsk_gpu_render_pass_pop_clip_mask (self, &storage);
     }
 
   g_object_unref (mask_image);
+  gdk_color_finish (&cache_color);
+}
+
+static GskGpuImage *
+gsk_gpu_get_stroke_node_as_image (GskGpuFrame           *frame,
+                                  GskGpuAsImageFlags     flags,
+                                  GdkColorState         *ccs,
+                                  const graphene_rect_t *clip_bounds,
+                                  const graphene_size_t *scale,
+                                  GskRenderNode         *node,
+                                  graphene_rect_t       *out_bounds,
+                                  GskGpuSampler         *out_sampler)
+{
+  GskGpuImage *image;
+  GskRenderNode *child;
+  GskGpuCache *cache;
+  GdkColor cache_color;
+  graphene_rect_t tex_rect;
+  const GdkColor *color;
+
+  child = gsk_stroke_node_get_child (node);
+  if (GSK_RENDER_NODE_TYPE (child) == GSK_COLOR_NODE &&
+      gdk_color_is_opaque (color = gsk_color_node_get_gdk_color (child)))
+    {
+      /* assignment happened in if branch for 2nd check */
+    }
+  else if ((flags & GSK_GPU_AS_IMAGE_MASK) && gsk_render_node_is_fully_opaque (child))
+    {
+      color = NULL;
+    }
+  else
+    {
+      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+    }
+
+  if (color != NULL && !gdk_color_state_equal (color->color_state, ccs))
+    return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+
+  cache = gsk_gpu_device_get_cache (gsk_gpu_frame_get_device (frame));
+  image = gsk_gpu_cached_stroke_lookup (cache,
+                                        frame,
+                                        scale,
+                                        clip_bounds,
+                                        NULL,
+                                        gsk_stroke_node_get_path (node),
+                                        gsk_stroke_node_get_stroke (node),
+                                        color,
+                                        &tex_rect,
+                                        &cache_color);
+  if (image == NULL)
+    return NULL;
+
+  if ((color != NULL && !gdk_color_equal (&cache_color, color)) ||
+      !gsk_rect_contains_rect (clip_bounds, &tex_rect) ||
+      ((flags & GSK_GPU_AS_IMAGE_EXACT_SIZE) &&
+       !gsk_rect_equal (clip_bounds, &tex_rect)))
+    {
+      g_object_unref (image);
+      gdk_color_finish (&cache_color);
+      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds, out_sampler);
+    }
+
+  gdk_color_finish (&cache_color);
+  *out_bounds = tex_rect;
+  if (gsk_rect_contains_rect (&tex_rect, clip_bounds))
+    *out_sampler = GSK_GPU_SAMPLER_DEFAULT;
+  else
+    *out_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
+
+  return image;
 }
 
 static void
 gsk_gpu_node_processor_add_subsurface_node (GskGpuRenderPass *self,
-                                            GskRenderNode       *node)
+                                            GskRenderNode    *node)
 {
   GdkSubsurface *subsurface;
 
@@ -3324,7 +4212,8 @@ gsk_gpu_get_subsurface_node_as_image (GskGpuFrame           *frame,
                                       const graphene_rect_t *clip_bounds,
                                       const graphene_size_t *scale,
                                       GskRenderNode         *node,
-                                      graphene_rect_t       *out_bounds)
+                                      graphene_rect_t       *out_bounds,
+                                      GskGpuSampler         *out_sampler)
 {
   GskGpuImage *result;
   GskRenderNode *child;
@@ -3339,31 +4228,29 @@ gsk_gpu_get_subsurface_node_as_image (GskGpuFrame           *frame,
 
   child = gsk_subsurface_node_get_child (node);
 
-  gsk_gpu_frame_start_node (frame, child, 0);
-
-  result = gsk_gpu_get_node_as_image (frame,
-                                      flags,
-                                      ccs,
-                                      clip_bounds,
-                                      scale,
-                                      child,
-                                      out_bounds);
-
-  gsk_gpu_frame_end_node (frame);
+  result = gsk_gpu_get_child_as_image (frame,
+                                       flags,
+                                       ccs,
+                                       clip_bounds,
+                                       scale,
+                                       child,
+                                       0,
+                                       out_bounds,
+                                       out_sampler);
 
   return result;
 }
 
 static void
 gsk_gpu_node_processor_add_copy_node (GskGpuRenderPass *self,
-                                      GskRenderNode       *node)
+                                      GskRenderNode    *node)
 {
   g_warning_once ("Bug: The GPU renderer should never see copy nodes");
 }
 
 static void
 gsk_gpu_node_processor_add_paste_node (GskGpuRenderPass *self,
-                                       GskRenderNode       *node)
+                                       GskRenderNode    *node)
 {
   g_warning_once ("Bug: The GPU renderer should never see paste nodes");
 }
@@ -3430,10 +4317,11 @@ gsk_gpu_blend_for_porter_duff (GskPorterDuff op)
 
 static void
 gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
-                                           GskRenderNode       *node)
+                                           GskRenderNode    *node)
 {
   GskRenderNode *child;
   GskGpuImage *mask_image;
+  GskGpuSampler mask_sampler;
   graphene_rect_t bounds, mask_rect;
   GskPorterDuff op;
   GskGpuRenderPassBlendStorage storage;
@@ -3447,17 +4335,18 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
   /* There is a no-op operator... */
   if (op == GSK_PORTER_DUFF_DEST)
     return;
-  
+
   gsk_gpu_render_pass_push_blend (self,
                                   gsk_gpu_blend_for_porter_duff (op),
                                   &storage);
 
   mask_image = gsk_gpu_node_processor_get_node_as_image (self,
-                                                         0,
+                                                         GSK_GPU_AS_IMAGE_MASK,
                                                          &bounds,
                                                          gsk_composite_node_get_mask (node),
                                                          1,
-                                                         &mask_rect);
+                                                         &mask_rect,
+                                                         &mask_sampler);
   if (mask_image == NULL)
     return;
 
@@ -3467,12 +4356,13 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                           self->ccs,
                           &mask_rect,
                           mask_image,
-                          GSK_GPU_SAMPLER_DEFAULT,
+                          mask_sampler,
                           &mask_rect);
     }
   else
     {
       GskGpuImage *child_image;
+      GskGpuSampler child_sampler;
       graphene_rect_t child_rect;
 
       child_image = gsk_gpu_node_processor_get_node_as_image (self,
@@ -3480,7 +4370,8 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                                                               &bounds,
                                                               child,
                                                               0,
-                                                              &child_rect);
+                                                              &child_rect,
+                                                              &child_sampler);
       if (child_image == NULL)
         {
           /* FIXME */
@@ -3488,6 +4379,7 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
           /* put it far away so it won't get sampled */
           child_rect = mask_rect;
           child_rect.origin.x += 2 * mask_rect.size.width;
+          child_sampler = GSK_GPU_SAMPLER_TRANSPARENT;
         }
 
       if (op == GSK_PORTER_DUFF_DEST_IN_SOURCE)
@@ -3496,9 +4388,9 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                            self->ccs,
                            &bounds,
                            mask_image,
-                           GSK_GPU_SAMPLER_DEFAULT,
+                           mask_sampler,
                            child_image,
-                           GSK_GPU_SAMPLER_TRANSPARENT,
+                           child_sampler,
                            GSK_MASK_MODE_INVERTED_ALPHA,
                            &mask_rect,
                            &child_rect);
@@ -3509,9 +4401,9 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                            self->ccs,
                            &bounds,
                            child_image,
-                           GSK_GPU_SAMPLER_DEFAULT,
+                           child_sampler,
                            mask_image,
-                           GSK_GPU_SAMPLER_DEFAULT,
+                           mask_sampler,
                            GSK_MASK_MODE_ALPHA,
                            &child_rect,
                            &mask_rect);
@@ -3522,9 +4414,9 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                                 self->ccs,
                                 &bounds,
                                 child_image,
-                                GSK_GPU_SAMPLER_DEFAULT,
+                                child_sampler,
                                 mask_image,
-                                GSK_GPU_SAMPLER_DEFAULT,
+                                mask_sampler,
                                 op,
                                 &child_rect,
                                 &mask_rect);
@@ -3541,7 +4433,7 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                               self->ccs,
                               &mask_rect,
                               mask_image,
-                              GSK_GPU_SAMPLER_DEFAULT,
+                              mask_sampler,
                               &mask_rect);
           gsk_gpu_render_pass_pop_blend (self, &storage);
           gsk_gpu_render_pass_push_blend (self,
@@ -3551,9 +4443,9 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
                            self->ccs,
                            &bounds,
                            child_image,
-                           GSK_GPU_SAMPLER_DEFAULT,
+                           child_sampler,
                            mask_image,
-                           GSK_GPU_SAMPLER_DEFAULT,
+                           mask_sampler,
                            GSK_MASK_MODE_ALPHA,
                            &child_rect,
                            &mask_rect);
@@ -3573,7 +4465,7 @@ gsk_gpu_node_processor_add_composite_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_isolation_node (GskGpuRenderPass *self,
-                                           GskRenderNode       *node)
+                                           GskRenderNode    *node)
 {
   GskRenderNode *child = gsk_isolation_node_get_child (node);
   GskIsolation isolations = gsk_isolation_node_get_isolations (node);
@@ -3589,13 +4481,13 @@ gsk_gpu_node_processor_add_isolation_node (GskGpuRenderPass *self,
           return;
         }
     }
-  
+
   gsk_gpu_node_processor_add_node (self, child, 0);
 }
 
 static void
 gsk_gpu_node_processor_add_container_node (GskGpuRenderPass *self,
-                                           GskRenderNode       *node)
+                                           GskRenderNode    *node)
 {
   GskRenderNode **children;
   gsize i, n_children;
@@ -3630,7 +4522,7 @@ gsk_gpu_node_processor_add_container_node (GskGpuRenderPass *self,
 
 static void
 gsk_gpu_node_processor_add_debug_node (GskGpuRenderPass *self,
-                                       GskRenderNode       *node)
+                                       GskRenderNode    *node)
 {
   gsk_gpu_node_processor_add_node (self, gsk_debug_node_get_child (node), 0);
 }
@@ -3642,26 +4534,18 @@ gsk_gpu_get_debug_node_as_image (GskGpuFrame           *frame,
                                  const graphene_rect_t *clip_bounds,
                                  const graphene_size_t *scale,
                                  GskRenderNode         *node,
-                                 graphene_rect_t       *out_bounds)
+                                 graphene_rect_t       *out_bounds,
+                                 GskGpuSampler         *out_sampler)
 {
-  GskGpuImage *result;
-  GskRenderNode *child;
-
-  child = gsk_debug_node_get_child (node);
-
-  gsk_gpu_frame_start_node (frame, child, 0);
-
-  result = gsk_gpu_get_node_as_image (frame,
-                                      flags,
-                                      ccs,
-                                      clip_bounds,
-                                      scale,
-                                      child,
-                                      out_bounds);
-
-  gsk_gpu_frame_end_node (frame);
-
-  return result;
+  return gsk_gpu_get_child_as_image (frame,
+                                     flags,
+                                     ccs,
+                                     clip_bounds,
+                                     scale,
+                                     gsk_debug_node_get_child (node),
+                                     0,
+                                     out_bounds,
+                                     out_sampler);
 }
 
 static void
@@ -3729,7 +4613,8 @@ static const struct
                                                                  const graphene_rect_t  *clip_bounds,
                                                                  const graphene_size_t  *scale,
                                                                  GskRenderNode          *node,
-                                                                 graphene_rect_t        *out_bounds);
+                                                                 graphene_rect_t        *out_bounds,
+                                                                 GskGpuSampler          *out_sampler);
 } nodes_vtable[] = {
   [GSK_NOT_A_RENDER_NODE] = {
     NULL,
@@ -3785,7 +4670,7 @@ static const struct
   },
   [GSK_TRANSFORM_NODE] = {
     gsk_gpu_node_processor_add_transform_node,
-    NULL,
+    gsk_gpu_get_transform_node_as_image,
   },
   [GSK_OPACITY_NODE] = {
     gsk_gpu_node_processor_add_opacity_node,
@@ -3797,7 +4682,7 @@ static const struct
   },
   [GSK_REPEAT_NODE] = {
     gsk_gpu_node_processor_add_repeat_node,
-    NULL,
+    gsk_gpu_node_processor_get_repeat_node_as_image,
   },
   [GSK_CLIP_NODE] = {
     gsk_gpu_node_processor_add_clip_node,
@@ -3845,11 +4730,11 @@ static const struct
   },
   [GSK_FILL_NODE] = {
     gsk_gpu_node_processor_add_fill_node,
-    NULL,
+    gsk_gpu_get_fill_node_as_image,
   },
   [GSK_STROKE_NODE] = {
     gsk_gpu_node_processor_add_stroke_node,
-    NULL,
+    gsk_gpu_get_stroke_node_as_image,
   },
   [GSK_SUBSURFACE_NODE] = {
     gsk_gpu_node_processor_add_subsurface_node,
@@ -3891,7 +4776,7 @@ static const struct
 
 static void
 gsk_gpu_node_processor_add_node_untracked (GskGpuRenderPass *self,
-                                           GskRenderNode       *node)
+                                           GskRenderNode    *node)
 {
   GskRenderNodeType node_type;
 
@@ -3928,6 +4813,7 @@ gsk_gpu_node_processor_add_node_untracked (GskGpuRenderPass *self,
  * @node: the node to render
  * @pos: position in child to do tracking with or -1 for no tracking
  * @out_bounds: the actual bounds of the result
+ * @out_sampler: the sampler to use to sample from the result
  *
  * Get the part of the node indicated by the clip bounds as an image.
  *
@@ -3952,7 +4838,8 @@ gsk_gpu_get_node_as_image (GskGpuFrame           *frame,
                            const graphene_rect_t *clip_bounds,
                            const graphene_size_t *scale,
                            GskRenderNode         *node,
-                           graphene_rect_t       *out_bounds)
+                           graphene_rect_t       *out_bounds,
+                           GskGpuSampler         *out_sampler)
 {
   GskRenderNodeType node_type;
 
@@ -3966,20 +4853,35 @@ gsk_gpu_get_node_as_image (GskGpuFrame           *frame,
   if (gsk_gpu_frame_should_optimize (frame, GSK_GPU_OPTIMIZE_TO_IMAGE) &&
       nodes_vtable[node_type].get_node_as_image)
     {
-      return nodes_vtable[node_type].get_node_as_image (frame, flags, ccs, clip_bounds, scale, node, out_bounds);
+      return nodes_vtable[node_type].get_node_as_image (frame,
+                                                        flags,
+                                                        ccs,
+                                                        clip_bounds,
+                                                        scale,
+                                                        node,
+                                                        out_bounds,
+                                                        out_sampler);
     }
   else
     {
       GSK_DEBUG (FALLBACK, "Unsupported node '%s'",
                  g_type_name_from_instance ((GTypeInstance *) node));
-      return gsk_gpu_get_node_as_image_via_offscreen (frame, flags, ccs, clip_bounds, scale, node, out_bounds);
+      return gsk_gpu_get_node_as_image_via_offscreen (frame,
+                                                      flags,
+                                                      ccs,
+                                                      clip_bounds,
+                                                      scale,
+                                                      node,
+                                                      out_bounds,
+                                                      out_sampler);
     }
 }
 
 static void
-gsk_gpu_node_processor_convert_to (GskGpuRenderPass   *self,
+gsk_gpu_node_processor_convert_to (GskGpuRenderPass      *self,
                                    GdkShaderOp            target_shader_op,
                                    GskGpuImage           *image,
+                                   GskGpuSampler          image_sampler,
                                    GdkColorState         *image_color_state,
                                    const graphene_rect_t *rect,
                                    const graphene_rect_t *tex_rect)
@@ -4009,7 +4911,7 @@ gsk_gpu_node_processor_convert_to (GskGpuRenderPass   *self,
                                   gsk_gpu_get_acs_for_builtin (self->ccs),
                                   rect,
                                   image,
-                                  GSK_GPU_SAMPLER_DEFAULT,
+                                  image_sampler,
                                   GDK_BUILTIN_COLOR_STATE_ID (self->ccs),
                                   target_premultiplied,
                                   TRUE,
@@ -4026,7 +4928,7 @@ gsk_gpu_node_processor_convert_to (GskGpuRenderPass   *self,
                                gsk_gpu_get_acs_for_cicp (self->ccs, image_color_state),
                                rect,
                                image,
-                               GSK_GPU_SAMPLER_DEFAULT,
+                               image_sampler,
                                target_premultiplied,
                                TRUE,
                                tex_rect,
@@ -4043,7 +4945,7 @@ gsk_gpu_node_processor_convert_to (GskGpuRenderPass   *self,
                           image_color_state,
                           rect,
                           image,
-                          GSK_GPU_SAMPLER_DEFAULT,
+                          image_sampler,
                           tex_rect);
     }
 }
@@ -4093,6 +4995,7 @@ gsk_gpu_node_processor_process (GskGpuFrame           *frame,
         {
           GskGpuRenderPassClipStorage clip_storage;
           cairo_rectangle_int_t rect;
+          GskGpuSampler tex_sampler;
 
           cairo_region_get_rectangle (clip, i, &rect);
           gsk_gpu_render_pass_push_clip_device_rect (self, &rect, &clip_storage);
@@ -4110,7 +5013,8 @@ gsk_gpu_node_processor_process (GskGpuFrame           *frame,
                                              &clip_bounds,
                                              &self->scale,
                                              node,
-                                             &tex_rect);
+                                             &tex_rect,
+                                             &tex_sampler);
           if (image == NULL)
             {
               gsk_gpu_render_pass_pop_clip_device_rect (self, &clip_storage);
@@ -4120,6 +5024,7 @@ gsk_gpu_node_processor_process (GskGpuFrame           *frame,
           gsk_gpu_node_processor_convert_to (self,
                                              gsk_gpu_image_get_shader_op (target),
                                              image,
+                                             tex_sampler,
                                              ccs,
                                              &clip_bounds,
                                              &tex_rect);
@@ -4202,6 +5107,7 @@ gsk_gpu_node_processor_convert_image (GskGpuFrame     *frame,
       gsk_gpu_node_processor_convert_to (self,
                                          target_shader_op,
                                          image,
+                                         GSK_GPU_SAMPLER_DEFAULT,
                                          image_color_state,
                                          &GRAPHENE_RECT_INIT (0, 0, width, height),
                                          &GRAPHENE_RECT_INIT (0, 0, width, height));
@@ -4220,7 +5126,7 @@ gsk_gpu_node_processor_add_first_node_untracked (GskGpuRenderPass *self,
                                                  GskRenderNode    *node)
 {
   if (gsk_render_node_needs_blending (node))
-    { 
+    {
       gsk_gpu_node_processor_add_node_untracked (self, node);
     }
   else
@@ -4242,7 +5148,7 @@ gsk_render_node_default_occlusion (GskRenderNode   *self,
   GskGpuRenderPass *result;
 
   if (gsk_render_node_needs_blending (self))
-    { 
+    {
       result = gsk_gpu_occlusion_begin_rendering_transparent (occlusion);
     }
   else
@@ -4254,7 +5160,7 @@ gsk_render_node_default_occlusion (GskRenderNode   *self,
       result = gsk_gpu_occlusion_begin_rendering_whatever (occlusion);
     }
 
-  gsk_gpu_node_processor_add_first_node_untracked (result, self);  
+  gsk_gpu_node_processor_add_first_node_untracked (result, self);
 
   return result;
 }

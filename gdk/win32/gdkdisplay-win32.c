@@ -78,6 +78,8 @@ gdk_win32_display_add_filter (GdkWin32Display           *display,
       if ((filter->function == function) && (filter->data == data))
         {
           filter->ref_count++;
+          if (G_UNLIKELY (filter->ref_count == 0))
+            g_error ("refcount overflow");
           return;
         }
     }
@@ -268,10 +270,7 @@ gdk_win32_display_init_monitors (GdkWin32Display *win32_display)
           gdk_monitor_set_refresh_rate (ex_monitor, gdk_monitor_get_refresh_rate (m));
         }
 
-      if (gdk_monitor_get_scale_factor (m) != gdk_monitor_get_scale_factor (ex_monitor))
-        {
-          gdk_monitor_set_scale_factor (ex_monitor, gdk_monitor_get_scale_factor (m));
-        }
+      gdk_monitor_set_scale (ex_monitor, gdk_monitor_get_scale (m));
 
       if (gdk_monitor_get_subpixel_layout (m) != gdk_monitor_get_subpixel_layout (ex_monitor))
         {
@@ -737,6 +736,41 @@ register_display_change_notification (GdkDisplay *display)
     }
 }
 
+/* Check if DWM can composite per-pixel alpha, and set the display's
+ * composited and shadow-width properties accordingly
+ */
+void
+_gdk_win32_display_update_composited (GdkWin32Display *display_win32)
+{
+  DWM_BLURBEHIND blur_behind;
+  HRGN empty_region;
+  BOOL dwm_enabled = FALSE;
+  gboolean composited = FALSE;
+
+  if (display_win32->hwnd != NULL &&
+      SUCCEEDED (DwmIsCompositionEnabled (&dwm_enabled)) &&
+      dwm_enabled)
+    {
+      empty_region = CreateRectRgn (0, 0, -1, -1);
+
+      if (empty_region != NULL)
+        {
+          memset (&blur_behind, 0, sizeof (blur_behind));
+          blur_behind.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION;
+          blur_behind.hRgnBlur = empty_region;
+          blur_behind.fEnable = TRUE;
+
+          composited = SUCCEEDED (DwmEnableBlurBehindWindow (display_win32->hwnd,
+                                                             &blur_behind));
+
+          DeleteObject (empty_region);
+        }
+    }
+
+  gdk_display_set_composited (GDK_DISPLAY (display_win32), composited);
+  gdk_display_set_shadow_width (GDK_DISPLAY (display_win32), composited);
+}
+
 GdkDisplay *
 _gdk_win32_display_open (const char *display_name)
 {
@@ -791,6 +825,8 @@ _gdk_win32_display_open (const char *display_name)
       gdk_display_get_name (display);
 
       register_display_change_notification (display);
+
+      _gdk_win32_display_update_composited (win32_display);
 
       g_signal_emit_by_name (display, "opened");
 
@@ -937,19 +973,81 @@ gdk_win32_display_finalize (GObject *object)
   G_OBJECT_CLASS (gdk_win32_display_parent_class)->finalize (object);
 }
 
-/* Polyfill for GetSystemMetricsForDPI */
-static int WINAPI
-get_system_metrics_for_dpi_fallback (int index, UINT dpi)
+/* Polyfill for GetDpiForSystem (), for pre-1607 Windows 10. */
+static UINT WINAPI
+get_dpi_for_system_fallback (void)
 {
   HDC hdc;
-  int system_dpi;
+  guint system_dpi;
 
-  /* Polyfill GetDpiForSystem () */
   hdc = GetDC (NULL);
   system_dpi = GetDeviceCaps (hdc, LOGPIXELSX);
   ReleaseDC (NULL, hdc);
 
-  return MulDiv (GetSystemMetrics (index), dpi, system_dpi);
+  return system_dpi;
+}
+
+/* Polyfill for GetDpiForWindow (), for pre-1607 Windows 10. */
+static UINT WINAPI
+get_dpi_for_window_fallback (HWND hwnd)
+{
+  HMONITOR hmonitor;
+  guint dpix, dpiy;
+
+  hmonitor = MonitorFromWindow (hwnd, MONITOR_DEFAULTTONEAREST);
+
+  if (GetDpiForMonitor (hmonitor, MDT_EFFECTIVE_DPI, &dpix, &dpiy) != S_OK)
+    return 0;
+
+  return dpix;
+}
+
+/* Polyfill for GetSystemMetricsForDPI */
+static int WINAPI
+get_system_metrics_for_dpi_fallback (int index, UINT dpi)
+{
+  return MulDiv (GetSystemMetrics (index), dpi, get_dpi_for_system_fallback ());
+}
+
+/* Polyfill for AdjustWindowRectExForDpi(): measures the margins at the
+ * system DPI, then scales them to the requested one. */
+static BOOL WINAPI
+adjust_window_rect_ex_for_dpi_fallback (LPRECT rect,
+                                        DWORD  style,
+                                        BOOL   menu,
+                                        DWORD  exstyle,
+                                        UINT   dpi)
+{
+  RECT margins = { 0, 0, 0, 0 };
+  guint system_dpi = get_dpi_for_system_fallback ();
+
+  if (!AdjustWindowRectEx (&margins, style, menu, exstyle))
+    return FALSE;
+
+  rect->left += MulDiv (margins.left, dpi, system_dpi);
+  rect->top += MulDiv (margins.top, dpi, system_dpi);
+  rect->right += MulDiv (margins.right, dpi, system_dpi);
+  rect->bottom += MulDiv (margins.bottom, dpi, system_dpi);
+
+  return TRUE;
+}
+
+/* Per Monitor v2 is the default; GDK_WIN32_PER_MONITOR_HIDPI=0 opts out.
+ * Per Monitor v1 is not offered: Windows doesn't scale non-client areas there. */
+static gboolean
+use_per_monitor_hidpi (void)
+{
+  const char *value = g_getenv ("GDK_WIN32_PER_MONITOR_HIDPI");
+
+  return value == NULL || g_strcmp0 (value, "0") != 0;
+}
+
+/* No-op fallback for SetThreadCursorCreationScaling() (Win11 22000+ only):
+ * callers don't need to guard the call, just a no-self-virtualization result. */
+static UINT WINAPI
+set_thread_cursor_creation_scaling_fallback (UINT dpi)
+{
+  return 0;
 }
 
 static void
@@ -970,6 +1068,10 @@ _gdk_win32_enable_hidpi (GdkWin32Display *display)
 
   if (user32 != NULL)
     {
+      display->user32_dpi_funcs.getDpiForSystem =
+        (funcGDFS) GetProcAddress (user32, "GetDpiForSystem");
+      display->user32_dpi_funcs.getDpiForWindow =
+        (funcGDFW) GetProcAddress (user32, "GetDpiForWindow");
       display->user32_dpi_funcs.setPDAC =
         (funcSPDAC) GetProcAddress (user32, "SetProcessDpiAwarenessContext");
       display->user32_dpi_funcs.getTDAC =
@@ -978,57 +1080,65 @@ _gdk_win32_enable_hidpi (GdkWin32Display *display)
         (funcADACE) GetProcAddress (user32, "AreDpiAwarenessContextsEqual");
       display->user32_dpi_funcs.getSysMetrics =
         (funcGSMFD) GetProcAddress (user32, "GetSystemMetricsForDpi");
+      display->user32_dpi_funcs.adjustWinRectExForDpi =
+        (funcAWREFD) GetProcAddress (user32, "AdjustWindowRectExForDpi");
+      display->user32_dpi_funcs.setThreadCursorCreationScaling =
+        (funcSTCCS) GetProcAddress (user32, "SetThreadCursorCreationScaling");
     }
+  if (!display->user32_dpi_funcs.getDpiForSystem)
+    display->user32_dpi_funcs.getDpiForSystem = get_dpi_for_system_fallback;
+  if (!display->user32_dpi_funcs.getDpiForWindow)
+    display->user32_dpi_funcs.getDpiForWindow = get_dpi_for_window_fallback;
   if (!display->user32_dpi_funcs.getSysMetrics)
     display->user32_dpi_funcs.getSysMetrics = get_system_metrics_for_dpi_fallback;
+  if (!display->user32_dpi_funcs.setThreadCursorCreationScaling)
+    display->user32_dpi_funcs.setThreadCursorCreationScaling = set_thread_cursor_creation_scaling_fallback;
+  if (!display->user32_dpi_funcs.adjustWinRectExForDpi)
+    display->user32_dpi_funcs.adjustWinRectExForDpi = adjust_window_rect_ex_for_dpi_fallback;
 
   if (g_getenv ("GDK_WIN32_DISABLE_HIDPI") == NULL)
     {
       /* then make the GDK-using app DPI-aware */
       if (display->user32_dpi_funcs.setPDAC != NULL)
         {
-          HANDLE hidpi_mode_ctx;
-          PROCESS_DPI_AWARENESS hidpi_mode;
+          PROCESS_DPI_AWARENESS hidpi_mode = PROCESS_PER_MONITOR_DPI_AWARE;
+          gboolean ok = FALSE;
+          /* Pretend v2 was rejected when opted out */
+          DWORD err = ERROR_INVALID_PARAMETER;
 
-          /* TODO: See how per-monitor DPI awareness is done by the Wayland backend */
-          if (g_getenv ("GDK_WIN32_PER_MONITOR_HIDPI") != NULL)
+          if (use_per_monitor_hidpi ())
             {
-              hidpi_mode_ctx = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
-              hidpi_mode = PROCESS_PER_MONITOR_DPI_AWARE;
+              ok = display->user32_dpi_funcs.setPDAC (DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+              if (!ok)
+                err = GetLastError ();
             }
-          else
+
+          /* v2 needs Windows 10 1703; older builds reject it */
+          if (!ok && err == ERROR_INVALID_PARAMETER)
             {
-              hidpi_mode_ctx = DPI_AWARENESS_CONTEXT_SYSTEM_AWARE;
               hidpi_mode = PROCESS_SYSTEM_DPI_AWARE;
+              ok = display->user32_dpi_funcs.setPDAC (DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+              if (!ok)
+                err = GetLastError ();
             }
 
-          if (display->user32_dpi_funcs.setPDAC (hidpi_mode_ctx))
+          if (ok)
             {
               display->dpi_aware_type = hidpi_mode;
               status = DPI_STATUS_SUCCESS;
             }
+          else if (err == ERROR_ACCESS_DENIED)
+            check_for_dpi_awareness = TRUE;
           else
             {
-              DWORD err = GetLastError ();
-
-              if (err == ERROR_ACCESS_DENIED)
-                check_for_dpi_awareness = TRUE;
-              else
-                {
-                  display->dpi_aware_type = PROCESS_DPI_UNAWARE;
-                  status = DPI_STATUS_FAILED;
-                }
+              display->dpi_aware_type = PROCESS_DPI_UNAWARE;
+              status = DPI_STATUS_FAILED;
             }
         }
       else
         {
-          PROCESS_DPI_AWARENESS hidpi_mode;
-
-          /* TODO: See how per-monitor DPI awareness is done by the Wayland backend */
-          if (g_getenv ("GDK_WIN32_PER_MONITOR_HIDPI") != NULL)
-            hidpi_mode = PROCESS_PER_MONITOR_DPI_AWARE;
-          else
-            hidpi_mode = PROCESS_SYSTEM_DPI_AWARE;
+          /* No SetProcessDpiAwarenessContext(), so no Per Monitor v2 either. */
+          PROCESS_DPI_AWARENESS hidpi_mode = PROCESS_SYSTEM_DPI_AWARE;
 
           switch (SetProcessDpiAwareness (hidpi_mode))
             {
@@ -1219,11 +1329,9 @@ gdk_win32_display_init (GdkWin32Display *display_win32)
   _gdk_win32_enable_hidpi (display_win32);
   display_win32->running_on_arm64 = _gdk_win32_check_processor (GDK_WIN32_ARM64);
 
-  display_win32->surface_scale = gdk_win32_display_get_monitor_scale_factor (display_win32, NULL, NULL);
+  display_win32->surface_dpi = gdk_win32_display_get_dpi_for_hmonitor (display_win32, NULL);
 
   _gdk_win32_display_init_cursors (display_win32);
-  gdk_display_set_composited (GDK_DISPLAY (display_win32), TRUE);
-  gdk_display_set_shadow_width (GDK_DISPLAY (display_win32), TRUE);
 }
 
 static void
@@ -1254,53 +1362,47 @@ gdk_win32_display_get_monitors (GdkDisplay *display)
   return self->monitors;
 }
 
-guint
-gdk_win32_display_get_monitor_scale_factor (GdkWin32Display *display_win32,
-                                            GdkSurface      *surface,
-                                            HMONITOR         hmonitor)
+GdkWin32Dpi
+gdk_win32_display_get_dpi_for_surface (GdkWin32Display *display_win32,
+                                       GdkSurface      *surface)
 {
-  gboolean is_scale_acquired = FALSE;
+  guint dpix;
+
+  if (display_win32->dpi_aware_type == PROCESS_DPI_UNAWARE)
+    return GDK_WIN32_DPI_INIT (GDK_WIN32_DEFAULT_DPI);
+
+  /* System-aware: surfaces stay at the system DPI. */
+  if (display_win32->dpi_aware_type == PROCESS_PER_MONITOR_DPI_AWARE)
+    dpix = display_win32->user32_dpi_funcs.getDpiForWindow (GDK_SURFACE_HWND (surface));
+  else
+    dpix = display_win32->user32_dpi_funcs.getDpiForSystem ();
+
+  /* in case the DPI couldn't be determined, fall back to 100% */
+  return GDK_WIN32_DPI_INIT (MAX (dpix, GDK_WIN32_DEFAULT_DPI));
+}
+
+GdkWin32Dpi
+gdk_win32_display_get_dpi_for_hmonitor (GdkWin32Display *display_win32,
+                                        HMONITOR         hmonitor)
+{
   guint dpix, dpiy;
 
-  if (surface != NULL && hmonitor == NULL)
-    hmonitor = MonitorFromWindow (GDK_SURFACE_HWND (surface),
-                                  MONITOR_DEFAULTTONEAREST);
+  if (display_win32->dpi_aware_type == PROCESS_DPI_UNAWARE)
+    return GDK_WIN32_DPI_INIT (GDK_WIN32_DEFAULT_DPI);
 
-  if (hmonitor != NULL)
+  /* System-aware: monitors stay at the system DPI too. */
+  if (display_win32->dpi_aware_type == PROCESS_PER_MONITOR_DPI_AWARE)
     {
-      /* Use GetDpiForMonitor() when we have a HMONITOR */
-      if (GetDpiForMonitor (hmonitor, MDT_EFFECTIVE_DPI, &dpix, &dpiy) == S_OK)
-        is_scale_acquired = TRUE;
+      if (GetDpiForMonitor (hmonitor, MDT_EFFECTIVE_DPI, &dpix, &dpiy) != S_OK)
+        dpix = 0;
     }
   else
     {
-      /* Go back to GetDeviceCaps() when we don't have a HMONITOR nor a HWND */
-      HDC hdc;
-
-      if (surface != NULL)
-        hdc = GetDC (GDK_SURFACE_HWND (surface));
-      else
-        hdc = GetDC (NULL);
-
-      /* in case we can't get the DC for the HWND, return 1 for the scale */
-      if (hdc == NULL)
-        return 1;
-
-      dpix = GetDeviceCaps (hdc, LOGPIXELSX);
-      dpiy = GetDeviceCaps (hdc, LOGPIXELSY);
-
-      if (surface != NULL)
-        ReleaseDC (GDK_SURFACE_HWND (surface), hdc);
-      else
-        ReleaseDC (NULL, hdc);
-
-      is_scale_acquired = TRUE;
+      dpix = display_win32->user32_dpi_funcs.getDpiForSystem ();
     }
 
-  if (is_scale_acquired)
-    return dpix / USER_DEFAULT_SCREEN_DPI > 1 ? dpix / USER_DEFAULT_SCREEN_DPI : 1;
-  else
-    return 1;
+  /* in case the DPI couldn't be determined, fall back to 100% */
+  return GDK_WIN32_DPI_INIT (MAX (dpix, GDK_WIN32_DEFAULT_DPI));
 }
 
 #ifndef EGL_PLATFORM_ANGLE_ANGLE

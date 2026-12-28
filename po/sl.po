@@ -11,8 +11,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gtk+ master\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/gtk/-/issues/\n"
-"POT-Creation-Date: 2026-10-01 12:32+0000\n"
-"PO-Revision-Date: 2026-10-06 23:09+0200\n"
+"POT-Creation-Date: 2026-11-03 20:08+0000\n"
+"PO-Revision-Date: 2026-11-03 22:58+0100\n"
 "Last-Translator: Martin Srebotnjak <miles@filmsi.net>\n"
 "Language-Team: Slovenian GNOME Translation Team <gnome-si@googlegroups.com>\n"
 "Language: sl_SI\n"
@@ -30,8 +30,8 @@ msgstr "Ni združljivih zapisov za prenos vsebine ponudnika vsebine."
 
 #: gdk/android/gdkandroidclipboard.c:624 gdk/macos/gdkmacospasteboard.c:161
 #: gdk/wayland/gdkclipboard-wayland.c:251 gdk/wayland/gdkdrop-wayland.c:205
-#: gdk/wayland/gdkprimary-wayland.c:352 gdk/win32/gdkdrop-win32.c:1017
-#: gdk/win32/gdkdrop-win32.c:1066 gdk/x11/gdkclipboard-x11.c:802
+#: gdk/wayland/gdkprimary-wayland.c:352 gdk/win32/gdkdrop-win32.c:1018
+#: gdk/win32/gdkdrop-win32.c:1067 gdk/x11/gdkclipboard-x11.c:802
 #: gdk/x11/gdkdrop-x11.c:237
 msgid "No compatible transfer format found"
 msgstr "Ni najdenega skladnega zapisa za prenos."
@@ -84,11 +84,11 @@ msgstr "Ni mogoče določiti vsebine kot »%s«."
 msgid "Cannot provide contents as %s"
 msgstr "Ni mogoče določiti vsebine kot %s."
 
-#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:474
+#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:482
 msgid "The current backend does not support OpenGL"
 msgstr "Trenutno zagnan ozadnji program ne podpira OpenGL"
 
-#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:1954
+#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:2214
 msgid "Vulkan support disabled via GDK_DISABLE"
 msgstr "Podpora Vulkan je onemogočena z GDK_DISABLE"
 
@@ -150,24 +150,24 @@ msgstr "Funkcija Poteg/Spust iz drugih programov ni podprta."
 msgid "No compatible formats to transfer contents."
 msgstr "Ni skladnih zapisov za prenos vsebine."
 
-#: gdk/gdkglcontext.c:434 gdk/x11/gdkglcontext-glx.c:654
+#: gdk/gdkglcontext.c:442 gdk/x11/gdkglcontext-glx.c:656
 msgid "No GL API allowed."
 msgstr "API GL ni dovoljen."
 
-#: gdk/gdkglcontext.c:457 gdk/win32/gdkglcontext-win32-wgl.c:654
-#: gdk/win32/gdkglcontext-win32-wgl.c:777 gdk/x11/gdkglcontext-glx.c:700
+#: gdk/gdkglcontext.c:465 gdk/win32/gdkglcontext-win32-wgl.c:656
+#: gdk/win32/gdkglcontext-win32-wgl.c:779 gdk/x11/gdkglcontext-glx.c:702
 msgid "Unable to create a GL context"
 msgstr "Ni mogoče ustvariti vsebine GL"
 
-#: gdk/gdkglcontext.c:1446
+#: gdk/gdkglcontext.c:1598
 msgid "OpenGL ES API disabled via GDK_DISABLE"
 msgstr "Podpora OpenGL ES API je onemogočena z GDK_DISABLE"
 
-#: gdk/gdkglcontext.c:1458
+#: gdk/gdkglcontext.c:1610
 msgid "OpenGL API disabled via GDK_DISABLE"
 msgstr "Podpora OpenGL API je onemogočena z GDK_DISABLE"
 
-#: gdk/gdkglcontext.c:1469
+#: gdk/gdkglcontext.c:1621
 #, c-format
 msgid "Application does not support %s API"
 msgstr "Program ne podpira vmesnika API %s"
@@ -175,12 +175,12 @@ msgstr "Program ne podpira vmesnika API %s"
 #. translators: This is about OpenGL backend names, like
 #. * "Trying to use X11 GLX, but EGL is already in use"
 #.
-#: gdk/gdkglcontext.c:2270
+#: gdk/gdkglcontext.c:2422
 #, c-format
 msgid "Trying to use %s, but %s is already in use"
 msgstr "Podana je zahteva za uporabo %s, a je %s že v uporabi."
 
-#: gdk/gdkglcontext.c:2281
+#: gdk/gdkglcontext.c:2433
 #, c-format
 msgid "Trying to use %s, but it is disabled via GDK_DISABLE"
 msgstr "Poskus uporabe %s, vendar je onemogočeno prek GDK_DISABLE"
@@ -733,66 +733,66 @@ msgstr ""
 "Ni mogoče pridobiti podatkov odložišča. Ukaz GetClipboardData() je "
 "spodletel: 0x%lx."
 
-#: gdk/win32/gdkdrop-win32.c:948
+#: gdk/win32/gdkdrop-win32.c:949
 #, c-format
 msgid "Cannot get DnD data. GlobalLock(0x%p) failed: 0x%lx."
 msgstr ""
 "Ni mogoče pridobiti podatkov DnD. Ukaz GlobalLock(0x%p) je spodletel: 0x%lx."
 
-#: gdk/win32/gdkdrop-win32.c:957
+#: gdk/win32/gdkdrop-win32.c:958
 #, c-format
 msgid "Cannot get DnD data. GlobalSize(0x%p) failed: 0x%lx."
 msgstr ""
 "Ni mogoče pridobiti podatkov DnD. Ukaz GlobalSize(0x%p) je spodletel: 0x%lx."
 
-#: gdk/win32/gdkdrop-win32.c:968
+#: gdk/win32/gdkdrop-win32.c:969
 #, c-format
 msgid "Cannot get DnD data. Failed to allocate %s bytes to store the data."
 msgstr ""
 "Ni mogoče pridobiti podatkov DnD. Dodeljevanje %s bajtov v skladišče "
 "podatkov je spodletelo."
 
-#: gdk/win32/gdkdrop-win32.c:1038
+#: gdk/win32/gdkdrop-win32.c:1039
 #, c-format
 msgid "GDK surface 0x%p is not registered as a drop target"
 msgstr "Površina GDK 0x%p ni vpisana kot ciljno mesto"
 
-#: gdk/win32/gdkdrop-win32.c:1046
+#: gdk/win32/gdkdrop-win32.c:1047
 #, c-format
 msgid "Target context record 0x%p has no data object"
 msgstr "Ciljni zapis vsebine 0x%p je brez podatkov predmeta"
 
-#: gdk/win32/gdkdrop-win32.c:1086
+#: gdk/win32/gdkdrop-win32.c:1087
 #, c-format
 msgid "IDataObject_GetData (0x%x) failed, returning 0x%lx"
 msgstr ""
 "Ukaz IDataObject_GetData (0x%x) je spodletel; opravilo bo vrnjeno na 0x%lx"
 
-#: gdk/win32/gdkdrop-win32.c:1125
+#: gdk/win32/gdkdrop-win32.c:1126
 #, c-format
 msgid "Failed to transmute DnD data W32 format 0x%x to %p (%s)"
 msgstr "Pretvarjanje podatkov DnD za zapis W32 0x%x to %p (%s) je spodletelo."
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:584
+#: gdk/win32/gdkglcontext-win32-wgl.c:586
 msgid "No GL implementation is available"
 msgstr "Okolje GL ni na voljo"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:668
+#: gdk/win32/gdkglcontext-win32-wgl.c:670
 #, c-format
 msgid "WGL version %d.%d is too low, need at least %d.%d"
 msgstr "Različica WGL %d.%d je prestara, zahtevana je različica vsaj %d.%d"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:687
+#: gdk/win32/gdkglcontext-win32-wgl.c:689
 #, c-format
 msgid "GL implementation cannot share GL contexts"
 msgstr "Izvedba GL ne more uporabiti vsebine GL"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:846
+#: gdk/win32/gdkglcontext-win32-wgl.c:848
 #, c-format
 msgid "Unsupported pixel format %d set on Window"
 msgstr "Nepodprta oblika slikovnih točk %d nastavljena v oknu"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:855
+#: gdk/win32/gdkglcontext-win32-wgl.c:857
 msgid "No available configurations for the given pixel format"
 msgstr "Ni navedenih nastavitev za podan točkovni zapis"
 
@@ -857,15 +857,15 @@ msgstr "Upravljalnik odložišča ne uspe shraniti izbire."
 msgid "Cannot store clipboard. No clipboard manager is active."
 msgstr "Ni mogoče shraniti odložišča. Ni dejavnega upravljalnika."
 
-#: gdk/x11/gdkglcontext-glx.c:820
+#: gdk/x11/gdkglcontext-glx.c:822
 msgid "No GLX configurations available"
 msgstr "Nastavitve GLX niso na voljo"
 
-#: gdk/x11/gdkglcontext-glx.c:907
+#: gdk/x11/gdkglcontext-glx.c:909
 msgid "No GLX configuration with required features found"
 msgstr "Ni mogoče najti nastavitev GLX za zahtevane možnosti"
 
-#: gdk/x11/gdkglcontext-glx.c:983
+#: gdk/x11/gdkglcontext-glx.c:985
 msgid "GLX is not supported"
 msgstr "Podpora GLX ni na voljo"
 
@@ -905,7 +905,7 @@ msgstr "Izrisovalnik ne podpira OpenGL ES 3.0"
 msgid "OpenGL 3.3 required"
 msgstr "Potrebujete OpenGL 3.3"
 
-#: gsk/gpu/gskvulkanrenderer.c:164
+#: gsk/gpu/gskvulkanrenderer.c:163
 msgid "Vulkan support disabled during GTK build"
 msgstr "Podpora za Vulkan je med gradnjo GTK onemogočena"
 
@@ -1069,7 +1069,7 @@ msgstr "Zagon programske opreme GNOME spodletelo"
 
 #. Translators: Label for a search button and entry, should be translated as a verb
 #: gtk/deprecated/gtkappchooserdialog.c:477 gtk/gtkfilechooserdialog.c:477
-#: gtk/ui/gtkfilechooserwidget.ui:123
+#: gtk/ui/gtkfilechooserwidget.ui:122
 msgid "Search"
 msgstr "Poišči"
 
@@ -1154,7 +1154,7 @@ msgid "Pick a Font"
 msgstr "Izberite pisavo"
 
 #: gtk/deprecated/gtkfontbutton.c:600 gtk/gtkfilechooserwidget.c:3847
-#: gtk/gtkfontdialogbutton.c:128 gtk/inspector/visual.ui:360
+#: gtk/gtkfontdialogbutton.c:128 gtk/inspector/visual.ui:359
 msgid "Font"
 msgstr "Pisava"
 
@@ -1163,11 +1163,11 @@ msgctxt "font"
 msgid "None"
 msgstr "Brez"
 
-#: gtk/deprecated/gtklockbutton.c:307 gtk/ui/gtklockbutton.ui:20
+#: gtk/deprecated/gtklockbutton.c:307 gtk/ui/gtklockbutton.ui:19
 msgid "Lock"
 msgstr "Zakleni"
 
-#: gtk/deprecated/gtklockbutton.c:320 gtk/ui/gtklockbutton.ui:26
+#: gtk/deprecated/gtklockbutton.c:320 gtk/ui/gtklockbutton.ui:25
 msgid "Unlock"
 msgstr "Odkleni"
 
@@ -1218,8 +1218,8 @@ msgctxt "volume percentage"
 msgid "%d %%"
 msgstr "%d %%"
 
-#: gtk/gtkaboutdialog.c:127 gtk/ui/gtkaboutdialog.ui:173
-#: gtk/ui/gtkaboutdialog.ui:192
+#: gtk/gtkaboutdialog.c:127 gtk/ui/gtkaboutdialog.ui:172
+#: gtk/ui/gtkaboutdialog.ui:191
 msgid "License"
 msgstr "Dovoljenje"
 
@@ -1299,7 +1299,7 @@ msgstr "Dovoljenje BSD Zero-Clause"
 msgid "Website"
 msgstr "Spletišče"
 
-#: gtk/gtkaboutdialog.c:1071 gtk/ui/gtkapplication-quartz.ui:6
+#: gtk/gtkaboutdialog.c:1071 gtk/ui/gtkapplication-quartz.ui:5
 #, c-format
 msgid "About %s"
 msgstr "O programu %s"
@@ -1838,7 +1838,7 @@ msgid "terminal"
 msgstr "terminal"
 
 #: gtk/gtkalertdialog.c:666 gtk/print/gtkcustompaperunixdialog.c:322
-#: gtk/gtkmessagedialog.c:171 gtk/ui/gtkassistant.ui:40
+#: gtk/gtkmessagedialog.c:171 gtk/ui/gtkassistant.ui:39
 msgid "_Close"
 msgstr "_Zapri"
 
@@ -2272,17 +2272,17 @@ msgstr "_Desno:"
 msgid "Paper Margins"
 msgstr "Robovi papirja"
 
-#: gtk/gtkeditablelabel.c:170 gtk/ui/gtkapplication-quartz.ui:50
+#: gtk/gtkeditablelabel.c:170 gtk/ui/gtkapplication-quartz.ui:49
 msgid "_Edit"
 msgstr "Ur_edi"
 
-#: gtk/gtkeditablelabel.c:171 gtk/gtklabel.c:5896 gtk/gtktext.c:6387
-#: gtk/gtktextview.c:9264
+#: gtk/gtkeditablelabel.c:171 gtk/gtklabel.c:5896 gtk/gtktext.c:6389
+#: gtk/gtktextview.c:9280
 msgid "_Copy"
 msgstr "_Kopiraj"
 
-#: gtk/gtkeditablelabel.c:342 gtk/gtklabel.c:5956 gtk/gtktext.c:2867
-#: gtk/gtktextview.c:9342
+#: gtk/gtkeditablelabel.c:342 gtk/gtklabel.c:5956 gtk/gtktext.c:2866
+#: gtk/gtktextview.c:9358
 msgid "Context menu"
 msgstr "Vsebinski meni"
 
@@ -2356,9 +2356,9 @@ msgstr "Datoteka s tem imenom že obstaja."
 #: gtk/gtkmessagedialog.c:184 gtk/gtkmountoperation.c:607
 #: gtk/print/gtkpagesetupunixdialog.c:285 gtk/print/gtkprintbackend.c:656
 #: gtk/print/gtkprintunixdialog.c:671 gtk/print/gtkprintunixdialog.c:828
-#: gtk/gtkwindow.c:6462 gtk/ui/gtkappchooserdialog.ui:51
-#: gtk/ui/gtkassistant.ui:52 gtk/ui/gtkcolorchooserdialog.ui:44
-#: gtk/ui/gtkfontchooserdialog.ui:29
+#: gtk/gtkwindow.c:6462 gtk/ui/gtkappchooserdialog.ui:50
+#: gtk/ui/gtkassistant.ui:51 gtk/ui/gtkcolorchooserdialog.ui:43
+#: gtk/ui/gtkfontchooserdialog.ui:28
 msgid "_Cancel"
 msgstr "_Prekliči"
 
@@ -2377,7 +2377,7 @@ msgstr "_Shrani"
 msgid "The session bus is not available"
 msgstr "Vodilo za sejo ni na voljo"
 
-#: gtk/gtkfilechoosernativequartz.c:349 gtk/ui/gtkfilechooserwidget.ui:299
+#: gtk/gtkfilechoosernativequartz.c:349 gtk/ui/gtkfilechooserwidget.ui:298
 msgid "Select which types of files are shown"
 msgstr "Izberite, katere vrste datotek naj bodo prikazane"
 
@@ -2449,7 +2449,7 @@ msgid "If you delete an item, it will be permanently lost."
 msgstr "V primeru, da predmet izbrišete, bo trajno izgubljen."
 
 #: gtk/gtkfilechooserwidget.c:1251 gtk/gtkfilechooserwidget.c:1850
-#: gtk/gtklabel.c:5898 gtk/gtktext.c:6395 gtk/gtktextview.c:9272
+#: gtk/gtklabel.c:5898 gtk/gtktext.c:6397 gtk/gtktextview.c:9288
 msgid "_Delete"
 msgstr "_Izbriši"
 
@@ -2461,7 +2461,7 @@ msgstr "Datoteke ni mogoče preimenovati."
 msgid "Could not select file"
 msgstr "Datoteke ni mogoče izbrati"
 
-#: gtk/gtkfilechooserwidget.c:1761 gtk/ui/gtkfilechooserwidget.ui:66
+#: gtk/gtkfilechooserwidget.c:1761 gtk/ui/gtkfilechooserwidget.ui:65
 msgid "Grid View"
 msgstr "Mrežni pogled"
 
@@ -2486,7 +2486,7 @@ msgid "_Add to Bookmarks"
 msgstr "_Dodaj med zaznamke"
 
 #: gtk/gtkfilechooserwidget.c:1846 gtk/gtkplacessidebar.c:2314
-#: gtk/gtkplacessidebar.c:3272 gtk/ui/gtkfilechooserwidget.ui:417
+#: gtk/gtkplacessidebar.c:3272 gtk/ui/gtkfilechooserwidget.ui:416
 msgid "_Rename"
 msgstr "P_reimenuj"
 
@@ -2512,8 +2512,8 @@ msgid "Home"
 msgstr "Osebna mapa"
 
 #. this is the header for the location column in the print dialog
-#: gtk/gtkfilechooserwidget.c:2226 gtk/gtkfilechooserwidget.c:7449
-#: gtk/inspector/css-node-tree.ui:76 gtk/print/ui/gtkprintunixdialog.ui:111
+#: gtk/gtkfilechooserwidget.c:2226 gtk/gtkfilechooserwidget.c:7432
+#: gtk/inspector/css-node-tree.ui:76 gtk/print/ui/gtkprintunixdialog.ui:108
 msgid "Location"
 msgstr "Mesto"
 
@@ -2536,7 +2536,7 @@ msgid "Enter location or URL"
 msgstr "Vpišite mesto ali naslov URL"
 
 #: gtk/gtkfilechooserwidget.c:3476 gtk/gtkfilechooserwidget.c:5808
-#: gtk/gtkfilechooserwidget.c:7471
+#: gtk/gtkfilechooserwidget.c:7454
 msgid "Modified"
 msgstr "Spremenjeno"
 
@@ -2646,33 +2646,33 @@ msgstr "Zahteve po iskanju ni mogoče poslati"
 msgid "Accessed"
 msgstr "Dostopano"
 
-#: gtk/gtkfilechooserwidget.c:7427
+#: gtk/gtkfilechooserwidget.c:7410
 msgid "_Size"
 msgstr "_Velikost"
 
-#: gtk/gtkfilechooserwidget.c:7431
+#: gtk/gtkfilechooserwidget.c:7414
 msgid "T_ype"
 msgstr "_Vrsta"
 
-#: gtk/gtkfilechooserwidget.c:7435
+#: gtk/gtkfilechooserwidget.c:7418
 msgid "_Time"
 msgstr "_Čas"
 
-#: gtk/gtkfilechooserwidget.c:7441 gtk/gtkplacessidebar.c:2308
-#: gtk/inspector/a11y.ui:43 gtk/inspector/actions.ui:18
-#: gtk/inspector/css-node-tree.ui:22 gtk/inspector/prop-list.ui:24
-#: gtk/ui/gtkfilechooserwidget.ui:394 gtk/print/ui/gtkprintunixdialog.ui:80
+#: gtk/gtkfilechooserwidget.c:7424 gtk/gtkplacessidebar.c:2308
+#: gtk/inspector/a11y.ui:42 gtk/inspector/actions.ui:17
+#: gtk/inspector/css-node-tree.ui:22 gtk/inspector/prop-list.ui:23
+#: gtk/ui/gtkfilechooserwidget.ui:393 gtk/print/ui/gtkprintunixdialog.ui:78
 msgid "Name"
 msgstr "Ime"
 
-#: gtk/gtkfilechooserwidget.c:7458 gtk/inspector/resource-list.ui:98
-#: gtk/ui/gtkfontchooserwidget.ui:228 gtk/ui/gtkfontchooserwidget.ui:394
-#: tools/gtk-rendernode-tool-convert.c:97
+#: gtk/gtkfilechooserwidget.c:7441 gtk/inspector/resource-list.ui:97
+#: gtk/ui/gtkfontchooserwidget.ui:226 gtk/ui/gtkfontchooserwidget.ui:392
+#: tools/filters/load-icon.c:107
 msgid "Size"
 msgstr "Velikost"
 
-#: gtk/gtkfilechooserwidget.c:7464 gtk/inspector/misc-info.ui:57
-#: gtk/inspector/prop-list.ui:35 gtk/inspector/statistics.ui:36
+#: gtk/gtkfilechooserwidget.c:7447 gtk/inspector/misc-info.ui:56
+#: gtk/inspector/prop-list.ui:34 gtk/inspector/statistics.ui:36
 msgid "Type"
 msgstr "Vrsta"
 
@@ -2688,8 +2688,8 @@ msgstr "Izbor datoteke"
 msgid "Save a File"
 msgstr "Shrani datoteko"
 
-#: gtk/gtkfiledialog.c:899 gtk/ui/gtkappchooserdialog.ui:56
-#: gtk/ui/gtkcolorchooserdialog.ui:49 gtk/ui/gtkfontchooserdialog.ui:34
+#: gtk/gtkfiledialog.c:899 gtk/ui/gtkappchooserdialog.ui:55
+#: gtk/ui/gtkcolorchooserdialog.ui:48 gtk/ui/gtkfontchooserdialog.ui:33
 msgid "_Select"
 msgstr "_Izberi"
 
@@ -2757,7 +2757,7 @@ msgctxt "Font feature value"
 msgid "Enable"
 msgstr "Omogoči"
 
-#: gtk/gtkfontchooserwidget.c:2555 gtk/inspector/visual.ui:73
+#: gtk/gtkfontchooserwidget.c:2555 gtk/inspector/visual.ui:72
 msgid "Default"
 msgstr "Privzeto"
 
@@ -2806,15 +2806,15 @@ msgstr "Zapri"
 msgid "Close the infobar"
 msgstr "Zapri vrstico podrobnosti"
 
-#: gtk/gtklabel.c:5895 gtk/gtktext.c:6383 gtk/gtktextview.c:9260
+#: gtk/gtklabel.c:5895 gtk/gtktext.c:6385 gtk/gtktextview.c:9276
 msgid "Cu_t"
 msgstr "Iz_reži"
 
-#: gtk/gtklabel.c:5897 gtk/gtktext.c:6391 gtk/gtktextview.c:9268
+#: gtk/gtklabel.c:5897 gtk/gtktext.c:6393 gtk/gtktextview.c:9284
 msgid "_Paste"
 msgstr "Pr_ilepi"
 
-#: gtk/gtklabel.c:5903 gtk/gtktext.c:6404 gtk/gtktextview.c:9293
+#: gtk/gtklabel.c:5903 gtk/gtktext.c:6406 gtk/gtktextview.c:9309
 msgid "Select _All"
 msgstr "Izberi _vse"
 
@@ -2887,7 +2887,7 @@ msgctxt "media controls tooltip"
 msgid "Stop"
 msgstr "Zaustavi"
 
-#: gtk/gtkmediacontrols.c:420 gtk/ui/gtkmediacontrols.ui:28
+#: gtk/gtkmediacontrols.c:420 gtk/ui/gtkmediacontrols.ui:27
 msgctxt "media controls tooltip"
 msgid "Play"
 msgstr "Predvajaj"
@@ -3038,7 +3038,7 @@ msgstr "Ni veljavna datoteka nastavitev strani"
 msgid "Manage Custom Sizes…"
 msgstr "Upravljanje poljubnih velikosti …"
 
-#: gtk/print/gtkpagesetupunixdialog.c:286 gtk/ui/gtkassistant.ui:98
+#: gtk/print/gtkpagesetupunixdialog.c:286 gtk/ui/gtkassistant.ui:97
 msgid "_Apply"
 msgstr "_Uveljavi"
 
@@ -3067,8 +3067,8 @@ msgstr ""
 " Spodaj: %s %s"
 
 #: gtk/print/gtkpagesetupunixdialog.c:780
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:5
-#: gtk/print/ui/gtkprintunixdialog.ui:783
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:4
+#: gtk/print/ui/gtkprintunixdialog.ui:778
 msgid "Page Setup"
 msgstr "Nastavitev strani"
 
@@ -3307,7 +3307,7 @@ msgid "Unable to access location"
 msgstr "Dostop do mesta ni mogoč"
 
 #. Restore from Cancel to Connect
-#: gtk/gtkplacesview.c:1217 gtk/ui/gtkplacesview.ui:237
+#: gtk/gtkplacesview.c:1217 gtk/ui/gtkplacesview.ui:236
 msgid "Con_nect"
 msgstr "_Poveži"
 
@@ -3397,8 +3397,8 @@ msgstr[3] "%s / %s na voljo"
 msgid "Disconnect"
 msgstr "Prekini povezavo"
 
-#: gtk/gtkplacesviewrow.c:471 gtk/ui/gtkplacesviewrow.ui:53
-#: gtk/ui/gtksidebarrow.ui:54
+#: gtk/gtkplacesviewrow.c:471 gtk/ui/gtkplacesviewrow.ui:52
+#: gtk/ui/gtksidebarrow.ui:53
 msgid "Unmount"
 msgstr "Odklopi"
 
@@ -4003,7 +4003,7 @@ msgstr "PDF"
 msgid "PostScript"
 msgstr "PostScript"
 
-#: gtk/print/backends/gtkprintbackendfile.c:643 gtk/inspector/window.ui:623
+#: gtk/print/backends/gtkprintbackendfile.c:643 gtk/inspector/window.ui:622
 msgid "SVG"
 msgstr "SVG"
 
@@ -4326,7 +4326,7 @@ msgid "Search Shortcuts"
 msgstr "Iskalne bližnjice"
 
 #. Translators: This is the window title for the shortcuts window in normal mode
-#: gtk/deprecated/gtkshortcutswindow.c:944 gtk/inspector/window.ui:603
+#: gtk/deprecated/gtkshortcutswindow.c:944 gtk/inspector/window.ui:602
 msgid "Shortcuts"
 msgstr "Tipkovne bližnjice"
 
@@ -4335,13 +4335,13 @@ msgstr "Tipkovne bližnjice"
 msgid "Search Results"
 msgstr "Poišči"
 
-#: gtk/deprecated/gtkshortcutswindow.c:1047 gtk/ui/gtkemojichooser.ui:353
-#: gtk/ui/gtkfilechooserwidget.ui:253
+#: gtk/deprecated/gtkshortcutswindow.c:1047 gtk/ui/gtkemojichooser.ui:92
+#: gtk/ui/gtkfilechooserwidget.ui:252
 msgid "No Results Found"
 msgstr "Ni zadetkov"
 
-#: gtk/deprecated/gtkshortcutswindow.c:1058 gtk/ui/gtkemojichooser.ui:363
-#: gtk/ui/gtkfilechooserwidget.ui:263 gtk/ui/gtkplacesview.ui:207
+#: gtk/deprecated/gtkshortcutswindow.c:1058 gtk/ui/gtkemojichooser.ui:102
+#: gtk/ui/gtkfilechooserwidget.ui:262 gtk/ui/gtkplacesview.ui:206
 msgid "Try a different search"
 msgstr "Poskusite drugačno iskanje"
 
@@ -4350,11 +4350,11 @@ msgctxt "accessibility"
 msgid "Sidebar"
 msgstr "Stranska vrstica"
 
-#: gtk/gtktext.c:6409
+#: gtk/gtktext.c:6411
 msgid "Change di_rection"
 msgstr "Spremeni _usmerjenost"
 
-#: gtk/gtktext.c:6414 gtk/gtktextview.c:9298
+#: gtk/gtktext.c:6416 gtk/gtktextview.c:9314
 msgid "Insert _Emoji"
 msgstr "Vstavi izrazno _ikono"
 
@@ -4514,11 +4514,11 @@ msgctxt "Line ending name"
 msgid "Mac OS Classic"
 msgstr "Mac OS Classic"
 
-#: gtk/gtktextview.c:9280
+#: gtk/gtktextview.c:9296
 msgid "_Undo"
 msgstr "_Razveljavi"
 
-#: gtk/gtktextview.c:9284
+#: gtk/gtktextview.c:9300
 msgid "_Redo"
 msgstr "_Ponovno uveljavi"
 
@@ -4566,59 +4566,59 @@ msgstr "Zapri okno"
 msgid "Restore"
 msgstr "Obnovi"
 
-#: gtk/inspector/a11y.ui:17
+#: gtk/inspector/a11y.ui:16
 msgid "Role"
 msgstr "Vloga"
 
-#: gtk/inspector/a11y.ui:71
+#: gtk/inspector/a11y.ui:70
 msgid "Description"
 msgstr "Opis"
 
-#: gtk/inspector/a11y.ui:99 gtk/inspector/misc-info.ui:296
+#: gtk/inspector/a11y.ui:98 gtk/inspector/misc-info.ui:295
 #: tools/gtk-path-tool-info.c:132
 msgid "Bounds"
 msgstr "Meje"
 
-#: gtk/inspector/a11y.ui:125
+#: gtk/inspector/a11y.ui:124
 msgid "Object Path"
 msgstr "Pot predmeta"
 
-#: gtk/inspector/a11y.ui:153
+#: gtk/inspector/a11y.ui:152
 msgid "Interface"
 msgstr "Vmesnik"
 
-#: gtk/inspector/a11y.ui:192
+#: gtk/inspector/a11y.ui:191
 msgid "Attribute"
 msgstr "Atribut"
 
-#: gtk/inspector/a11y.ui:204 gtk/inspector/css-node-tree.ui:70
-#: gtk/inspector/prop-list.ui:57 gtk/inspector/recorder.ui:225
+#: gtk/inspector/a11y.ui:203 gtk/inspector/css-node-tree.ui:70
+#: gtk/inspector/prop-list.ui:56 gtk/inspector/recorder.ui:225
 #: gtk/inspector/recorder.ui:269 gtk/inspector/strv-editor.c:73
 msgid "Value"
 msgstr "Vrednost"
 
-#: gtk/inspector/action-editor.c:136
+#: gtk/inspector/action-editor.c:148
 msgid "Activate"
 msgstr "Omogoči"
 
-#: gtk/inspector/action-editor.c:148
+#: gtk/inspector/action-editor.c:160
 msgid "Set State"
 msgstr "Nastavi stanje"
 
-#: gtk/inspector/actions.ui:30
+#: gtk/inspector/actions.ui:29
 msgid "Enabled"
 msgstr "Onemogočeno"
 
-#: gtk/inspector/actions.ui:42
+#: gtk/inspector/actions.ui:41
 msgid "Parameter Type"
 msgstr "Vrsta parametra"
 
-#: gtk/inspector/actions.ui:53 gtk/inspector/css-node-tree.ui:41
-#: gtk/inspector/misc-info.ui:108
+#: gtk/inspector/actions.ui:52 gtk/inspector/css-node-tree.ui:41
+#: gtk/inspector/misc-info.ui:107
 msgid "State"
 msgstr "Stanje"
 
-#: gtk/inspector/clipboard.c:213 gtk/inspector/misc-info.ui:245
+#: gtk/inspector/clipboard.c:213 gtk/inspector/misc-info.ui:244
 msgid "Show"
 msgstr "Pokaži"
 
@@ -4641,15 +4641,15 @@ msgctxt "clipboard"
 msgid "remote"
 msgstr "oddaljeno"
 
-#: gtk/inspector/clipboard.ui:30
+#: gtk/inspector/clipboard.ui:29
 msgid "Drag and hold here"
 msgstr "Povleci in zadrži na tem mestu"
 
-#: gtk/inspector/clipboard.ui:71 gtk/inspector/window.ui:690
+#: gtk/inspector/clipboard.ui:70 gtk/inspector/window.ui:689
 msgid "Clipboard"
 msgstr "Odložišče"
 
-#: gtk/inspector/clipboard.ui:107
+#: gtk/inspector/clipboard.ui:106
 msgid "Primary"
 msgstr "Osnovni"
 
@@ -4761,143 +4761,143 @@ msgctxt "Vulkan device"
 msgid "None"
 msgstr "Neopredeljeno"
 
-#: gtk/inspector/general.ui:21
+#: gtk/inspector/general.ui:20
 msgid "Copy to clipboard as gitlab markdown"
 msgstr "Kopiraj v odložišče v označevalnem jeziku gitlab"
 
-#: gtk/inspector/general.ui:53
+#: gtk/inspector/general.ui:52
 msgid "Operating System"
 msgstr "Operacijski sistem"
 
-#: gtk/inspector/general.ui:79
+#: gtk/inspector/general.ui:78
 msgid "GTK Version"
 msgstr "Različica GTK"
 
-#: gtk/inspector/general.ui:105
+#: gtk/inspector/general.ui:104
 msgid "GDK Backend"
 msgstr "Ozadnji program GDK"
 
-#: gtk/inspector/general.ui:131
+#: gtk/inspector/general.ui:130
 msgid "GSK Renderer"
 msgstr "Izrisovalnik GSK"
 
-#: gtk/inspector/general.ui:157
+#: gtk/inspector/general.ui:156
 msgid "Pango Fontmap"
 msgstr "Pango Fontmap"
 
-#: gtk/inspector/general.ui:183
+#: gtk/inspector/general.ui:182
 msgid "Media Backend"
 msgstr "Ozadnji predstavni program"
 
-#: gtk/inspector/general.ui:209
+#: gtk/inspector/general.ui:208
 msgid "Input Method"
 msgstr "Vnosni način"
 
-#: gtk/inspector/general.ui:235
+#: gtk/inspector/general.ui:234
 msgid "Accessibility Backend"
 msgstr "Zaledje dostopnosti"
 
-#: gtk/inspector/general.ui:261
+#: gtk/inspector/general.ui:260
 msgid "Symbol Visibility"
 msgstr "Vidnost simbolov"
 
-#: gtk/inspector/general.ui:283
+#: gtk/inspector/general.ui:282
 msgid "Not a supported build configuration"
 msgstr "To ni podprta prilagoditev gradnje"
 
-#: gtk/inspector/general.ui:311
+#: gtk/inspector/general.ui:310
 msgid "Application ID"
 msgstr "ID programa"
 
-#: gtk/inspector/general.ui:337
+#: gtk/inspector/general.ui:336
 msgid "Resource Path"
 msgstr "Pot vira"
 
-#: gtk/inspector/general.ui:374 gtk/ui/gtkplacesview.ui:63
+#: gtk/inspector/general.ui:373 gtk/ui/gtkplacesview.ui:62
 msgid "Prefix"
 msgstr "Predpona"
 
-#: gtk/inspector/general.ui:401
+#: gtk/inspector/general.ui:400
 msgid "Environment"
 msgstr "Okolje"
 
-#: gtk/inspector/general.ui:504
+#: gtk/inspector/general.ui:502
 msgid "Display"
 msgstr "Prikaz"
 
-#: gtk/inspector/general.ui:531
+#: gtk/inspector/general.ui:529
 msgid "RGBA Visual"
 msgstr "Vidni RGBA"
 
-#: gtk/inspector/general.ui:561
+#: gtk/inspector/general.ui:559
 msgid "Composited"
 msgstr "Sestavljeno"
 
-#: gtk/inspector/general.ui:586
+#: gtk/inspector/general.ui:584
 msgid "Protocols"
 msgstr "Protokoli"
 
-#: gtk/inspector/general.ui:642
+#: gtk/inspector/general.ui:640
 msgid "GL Renderer"
 msgstr "Izrisovalnik GL"
 
-#: gtk/inspector/general.ui:671
+#: gtk/inspector/general.ui:669
 msgid "GL Vendor"
 msgstr "Ponudnik GL"
 
-#: gtk/inspector/general.ui:700
+#: gtk/inspector/general.ui:698
 msgid "GL Version"
 msgstr "Različica GL"
 
-#: gtk/inspector/general.ui:727
+#: gtk/inspector/general.ui:725
 msgid "GL Backend Vendor"
 msgstr "Ponudnik ozadnjega programa GL"
 
-#: gtk/inspector/general.ui:754
+#: gtk/inspector/general.ui:752
 msgid "GL Backend Version"
 msgstr "Različica ozadnjega programa GL"
 
-#: gtk/inspector/general.ui:804
+#: gtk/inspector/general.ui:802
 msgid "GL Full Version"
 msgstr "Polna različica GL"
 
-#: gtk/inspector/general.ui:833
+#: gtk/inspector/general.ui:831
 msgid "GLSL Version"
 msgstr "Različica GLSL"
 
-#: gtk/inspector/general.ui:862
+#: gtk/inspector/general.ui:860
 msgid "GL Extensions"
 msgstr "Razširitve GL"
 
-#: gtk/inspector/general.ui:950
+#: gtk/inspector/general.ui:947
 msgid "EGL Extensions"
 msgstr "Razširitve EGL"
 
-#: gtk/inspector/general.ui:1037
+#: gtk/inspector/general.ui:1033
 msgid "GL Features"
 msgstr "Zmožnosti GL"
 
-#: gtk/inspector/general.ui:1073
+#: gtk/inspector/general.ui:1069
 msgid "Vulkan Device"
 msgstr "Naprava Vulkan"
 
-#: gtk/inspector/general.ui:1100
+#: gtk/inspector/general.ui:1096
 msgid "Vulkan API Version"
 msgstr "Različica vmesnika Vulkan API"
 
-#: gtk/inspector/general.ui:1127
+#: gtk/inspector/general.ui:1123
 msgid "Vulkan Driver Version"
 msgstr "Različica gonilnika Vulkan"
 
-#: gtk/inspector/general.ui:1176
+#: gtk/inspector/general.ui:1172
 msgid "Vulkan Layers"
 msgstr "Plasti Vulkan"
 
-#: gtk/inspector/general.ui:1245
+#: gtk/inspector/general.ui:1240
 msgid "Vulkan Extensions"
 msgstr "Razširitve Vulkan"
 
-#: gtk/inspector/general.ui:1332
+#: gtk/inspector/general.ui:1326
 msgid "Vulkan Features"
 msgstr "Zmožnosti Vulkan"
 
@@ -4909,7 +4909,7 @@ msgstr "Neimenovan odsek"
 msgid "Label"
 msgstr "Oznaka"
 
-#: gtk/inspector/menu.ui:31 gtk/inspector/shortcuts.ui:23
+#: gtk/inspector/menu.ui:31 gtk/inspector/shortcuts.ui:22
 msgid "Action"
 msgstr "Dejanje"
 
@@ -4942,109 +4942,109 @@ msgstr "Z desne proti levi (dedovano)"
 msgid "—"
 msgstr "—"
 
-#: gtk/inspector/misc-info.ui:31
+#: gtk/inspector/misc-info.ui:30
 msgid "Address"
 msgstr "Naslov"
 
-#: gtk/inspector/misc-info.ui:82
+#: gtk/inspector/misc-info.ui:81
 msgid "Reference Count"
 msgstr "Števec sklicev"
 
-#: gtk/inspector/misc-info.ui:134
+#: gtk/inspector/misc-info.ui:133
 msgid "Direction"
 msgstr "Usmerjenost"
 
-#: gtk/inspector/misc-info.ui:160
+#: gtk/inspector/misc-info.ui:159
 msgid "Buildable ID"
 msgstr "Izgradljiv ID"
 
-#: gtk/inspector/misc-info.ui:186
+#: gtk/inspector/misc-info.ui:185
 msgid "Mnemonic Label"
 msgstr "Oznaka pomagala"
 
-#: gtk/inspector/misc-info.ui:211
+#: gtk/inspector/misc-info.ui:210
 msgid "Request Mode"
 msgstr "Način zahteve"
 
-#: gtk/inspector/misc-info.ui:236
+#: gtk/inspector/misc-info.ui:235
 msgid "Measure map"
 msgstr "Shema merila"
 
-#: gtk/inspector/misc-info.ui:253
+#: gtk/inspector/misc-info.ui:252
 msgid "Expand"
 msgstr "Razširi"
 
-#: gtk/inspector/misc-info.ui:321
+#: gtk/inspector/misc-info.ui:320
 msgid "Baseline"
 msgstr "Osnovnica besedila"
 
-#: gtk/inspector/misc-info.ui:346
+#: gtk/inspector/misc-info.ui:345
 msgid "Surface"
 msgstr "Površina"
 
-#: gtk/inspector/misc-info.ui:365 gtk/inspector/misc-info.ui:400
-#: gtk/inspector/misc-info.ui:435 gtk/inspector/prop-editor.c:1727
-#: gtk/inspector/window.ui:501
+#: gtk/inspector/misc-info.ui:364 gtk/inspector/misc-info.ui:399
+#: gtk/inspector/misc-info.ui:434 gtk/inspector/prop-editor.c:1735
+#: gtk/inspector/window.ui:500
 msgid "Properties"
 msgstr "Lastnosti"
 
-#: gtk/inspector/misc-info.ui:381
+#: gtk/inspector/misc-info.ui:380
 msgid "Renderer"
 msgstr "Izrisovalnik"
 
-#: gtk/inspector/misc-info.ui:416
+#: gtk/inspector/misc-info.ui:415
 msgid "Frame Clock"
 msgstr "Okvir ure"
 
-#: gtk/inspector/misc-info.ui:451
+#: gtk/inspector/misc-info.ui:450
 msgid "Tick Callback"
 msgstr "Označi povratni sklic"
 
-#: gtk/inspector/misc-info.ui:481
+#: gtk/inspector/misc-info.ui:480
 msgid "Frame Count"
 msgstr "Števec sličic"
 
-#: gtk/inspector/misc-info.ui:506
+#: gtk/inspector/misc-info.ui:505
 msgid "Frame Rate"
 msgstr "Hitrost sličic"
 
-#: gtk/inspector/misc-info.ui:531 gtk/inspector/visual.ui:390
+#: gtk/inspector/misc-info.ui:530 gtk/inspector/visual.ui:389
 msgid "Scale"
 msgstr "Merilo pisave"
 
-#: gtk/inspector/misc-info.ui:556
+#: gtk/inspector/misc-info.ui:555
 msgid "Color state"
 msgstr "Barvno stanje"
 
-#: gtk/inspector/misc-info.ui:581
+#: gtk/inspector/misc-info.ui:580
 msgid "Mapped"
 msgstr "Preslikano"
 
-#: gtk/inspector/misc-info.ui:607
+#: gtk/inspector/misc-info.ui:606
 msgid "Realized"
 msgstr "Realizirano"
 
-#: gtk/inspector/misc-info.ui:633
+#: gtk/inspector/misc-info.ui:632
 msgid "Is Toplevel"
 msgstr "Je vrhnja raven"
 
-#: gtk/inspector/misc-info.ui:659
+#: gtk/inspector/misc-info.ui:658
 msgid "Child Visible"
 msgstr "Viden kazalec"
 
-#: gtk/inspector/misc-info.ui:685
+#: gtk/inspector/misc-info.ui:684
 msgid "Intrinsic Size"
 msgstr "Imanentna velikost"
 
-#: gtk/inspector/misc-info.ui:710
+#: gtk/inspector/misc-info.ui:709
 msgid "Intrinsic Aspect Ratio"
 msgstr "Imanentno razmerje stranic"
 
-#: gtk/inspector/misc-info.ui:735
+#: gtk/inspector/misc-info.ui:734
 msgid "GdkPaintable Flags"
 msgstr "Zastavice GdkPaintable"
 
-#: gtk/inspector/prop-editor.c:832
+#: gtk/inspector/prop-editor.c:833
 #, c-format
 msgid "Pointer: %p"
 msgstr "Tiskalnik: %p"
@@ -5052,7 +5052,7 @@ msgstr "Tiskalnik: %p"
 #. Translators: %s is a type name, for example
 #. * GtkPropertyExpression with value \"2.5\"
 #.
-#: gtk/inspector/prop-editor.c:957
+#: gtk/inspector/prop-editor.c:958
 #, c-format
 msgid "%s with value \"%s\""
 msgstr "%s z vrednostjo \"%s\""
@@ -5060,7 +5060,7 @@ msgstr "%s z vrednostjo \"%s\""
 #. Translators: Both %s are type names, for example
 #. * GtkPropertyExpression with type GObject
 #.
-#: gtk/inspector/prop-editor.c:968
+#: gtk/inspector/prop-editor.c:969
 #, c-format
 msgid "%s with type %s"
 msgstr "%s z vrsto %s"
@@ -5068,7 +5068,7 @@ msgstr "%s z vrsto %s"
 #. Translators: Both %s are type names, for example
 #. * GtkObjectExpression for GtkStringObject 0x23456789
 #.
-#: gtk/inspector/prop-editor.c:981
+#: gtk/inspector/prop-editor.c:982
 #, c-format
 msgid "%s for %s %p"
 msgstr "%s za %s %p"
@@ -5076,96 +5076,96 @@ msgstr "%s za %s %p"
 #. Translators: Both %s are type names, for example
 #. * GtkPropertyExpression with value type: gchararray
 #.
-#: gtk/inspector/prop-editor.c:1011
+#: gtk/inspector/prop-editor.c:1012
 #, c-format
 msgid "%s with value type %s"
 msgstr "%s z vrsto vrednosti %s"
 
-#: gtk/inspector/prop-editor.c:1421
+#: gtk/inspector/prop-editor.c:1422
 #, c-format
 msgid "Uneditable property type: %s"
 msgstr "Neuredljiva vrsta lastnosti: %s"
 
-#: gtk/inspector/prop-editor.c:1579
+#: gtk/inspector/prop-editor.c:1580
 msgctxt "column number"
 msgid "None"
 msgstr "Brez"
 
-#: gtk/inspector/prop-editor.c:1616
+#: gtk/inspector/prop-editor.c:1617
 msgid "Attribute:"
 msgstr "Atribut:"
 
-#: gtk/inspector/prop-editor.c:1619
+#: gtk/inspector/prop-editor.c:1620
 msgid "Model"
 msgstr "Model"
 
-#: gtk/inspector/prop-editor.c:1624
+#: gtk/inspector/prop-editor.c:1625
 msgid "Column:"
 msgstr "Stolpec:"
 
 #. Translators: %s is a type name, for example
 #. * Action from 0x2345678 (GtkApplicationWindow)
 #.
-#: gtk/inspector/prop-editor.c:1723
+#: gtk/inspector/prop-editor.c:1731
 #, c-format
 msgid "Action from: %p (%s)"
 msgstr "Dejanje: %p (%s)"
 
-#: gtk/inspector/prop-editor.c:1778
+#: gtk/inspector/prop-editor.c:1786
 msgid "Reset"
 msgstr "Ponastavi"
 
-#: gtk/inspector/prop-editor.c:1786
+#: gtk/inspector/prop-editor.c:1794
 msgctxt "GtkSettings source"
 msgid "Default"
 msgstr "Privzeto"
 
-#: gtk/inspector/prop-editor.c:1789
+#: gtk/inspector/prop-editor.c:1797
 msgctxt "GtkSettings source"
 msgid "Theme"
 msgstr "Tema"
 
-#: gtk/inspector/prop-editor.c:1792
+#: gtk/inspector/prop-editor.c:1800
 msgctxt "GtkSettings source"
 msgid "XSettings"
 msgstr "Nastavitve XSettings"
 
-#: gtk/inspector/prop-editor.c:1796
+#: gtk/inspector/prop-editor.c:1804
 msgctxt "GtkSettings source"
 msgid "Application"
 msgstr "Program"
 
-#: gtk/inspector/prop-editor.c:1799
+#: gtk/inspector/prop-editor.c:1807
 msgctxt "GtkSettings source"
 msgid "Unknown"
 msgstr "Neznano"
 
-#: gtk/inspector/prop-editor.c:1802
+#: gtk/inspector/prop-editor.c:1810
 msgid "Source:"
 msgstr "Vir:"
 
-#: gtk/inspector/prop-editor.c:1827
+#: gtk/inspector/prop-editor.c:1835
 msgid "(construct-only)"
 msgstr "(samo konstrukt)"
 
-#: gtk/inspector/prop-editor.c:1829
+#: gtk/inspector/prop-editor.c:1837
 msgid "(not writable)"
 msgstr "(ni zapisljivo)"
 
-#: gtk/inspector/prop-list.ui:46
+#: gtk/inspector/prop-list.ui:45
 msgid "Defined At"
 msgstr "Določeno pri"
 
-#: gtk/inspector/recorder.c:2250
+#: gtk/inspector/recorder.c:2261
 #, c-format
 msgid "Saving RenderNode failed"
 msgstr "Shranjevanje izrisovanja vozlišča je spodletelo"
 
-#: gtk/inspector/recorder.c:2440
+#: gtk/inspector/recorder.c:2451
 msgid "Frame"
 msgstr "Sličica"
 
-#: gtk/inspector/recorder.c:2463
+#: gtk/inspector/recorder.c:2474
 msgid "<b>Start of Recording</b>"
 msgstr "<b>Začetek snemanja</b>"
 
@@ -5213,27 +5213,27 @@ msgstr "Kopiraj v odložišče"
 msgid "Property"
 msgstr "Lastnosti"
 
-#: gtk/inspector/resource-list.ui:75
+#: gtk/inspector/resource-list.ui:74
 msgid "Path"
 msgstr "Pot"
 
-#: gtk/inspector/resource-list.ui:87
+#: gtk/inspector/resource-list.ui:86
 msgid "Count"
 msgstr "Števec"
 
-#: gtk/inspector/resource-list.ui:137
+#: gtk/inspector/resource-list.ui:136
 msgid "Name:"
 msgstr "Ime:"
 
-#: gtk/inspector/resource-list.ui:159
+#: gtk/inspector/resource-list.ui:158
 msgid "Type:"
 msgstr "Vrsta:"
 
-#: gtk/inspector/resource-list.ui:180 tools/gtk-image-tool-info.c:57
+#: gtk/inspector/resource-list.ui:179 tools/gtk-image-tool-info.c:57
 msgid "Size:"
 msgstr "Velikost:"
 
-#: gtk/inspector/shortcuts.ui:17
+#: gtk/inspector/shortcuts.ui:16
 msgid "Trigger"
 msgstr "Sprožilec"
 
@@ -5307,11 +5307,11 @@ msgstr "Dodaj"
 msgid "Show data"
 msgstr "Pokaži podatke"
 
-#: gtk/inspector/type-info.ui:14
+#: gtk/inspector/type-info.ui:13
 msgid "Hierarchy"
 msgstr "Hierarhija"
 
-#: gtk/inspector/type-info.ui:35
+#: gtk/inspector/type-info.ui:34
 msgid "Implements"
 msgstr "Vgradnje"
 
@@ -5323,68 +5323,68 @@ msgstr "Določeno prek GTK_THEME"
 msgid "Set by Compositor"
 msgstr "Določeno s sestavljalnikom"
 
-#: gtk/inspector/visual.ui:34
+#: gtk/inspector/visual.ui:33
 msgid "GTK Theme"
 msgstr "Tema Gtk"
 
-#: gtk/inspector/visual.ui:58
+#: gtk/inspector/visual.ui:57
 msgid "System Color Scheme"
 msgstr "Barvna shema sistema"
 
-#: gtk/inspector/visual.ui:72 gtk/inspector/visual.ui:106
+#: gtk/inspector/visual.ui:71 gtk/inspector/visual.ui:105
 msgid "Unsupported"
 msgstr "Nepodprta"
 
-#: gtk/inspector/visual.ui:74
+#: gtk/inspector/visual.ui:73
 msgid "Dark"
 msgstr "Temna"
 
-#: gtk/inspector/visual.ui:75
+#: gtk/inspector/visual.ui:74
 msgid "Light"
 msgstr "Svetla"
 
-#: gtk/inspector/visual.ui:92
+#: gtk/inspector/visual.ui:91
 msgid "System Contrast"
 msgstr "Sistemska kontrastna"
 
-#: gtk/inspector/visual.ui:107 gtk/inspector/visual.ui:140
+#: gtk/inspector/visual.ui:106 gtk/inspector/visual.ui:139
 msgid "No Preference"
 msgstr "Izbira ni navedena"
 
-#: gtk/inspector/visual.ui:108
+#: gtk/inspector/visual.ui:107
 msgid "More"
 msgstr "Več"
 
-#: gtk/inspector/visual.ui:109
+#: gtk/inspector/visual.ui:108
 msgid "Less"
 msgstr "Manj"
 
-#: gtk/inspector/visual.ui:126
+#: gtk/inspector/visual.ui:125
 msgid "System Reduced Motion"
 msgstr "Sistemsko zmanjšano gibanje"
 
-#: gtk/inspector/visual.ui:141
+#: gtk/inspector/visual.ui:140
 msgid "Reduced"
 msgstr "Zmanjšano"
 
-#: gtk/inspector/visual.ui:159
+#: gtk/inspector/visual.ui:158
 msgid "Cursor Theme"
 msgstr "Tema kazalke"
 
-#: gtk/inspector/visual.ui:184
+#: gtk/inspector/visual.ui:183
 msgid "Cursor Size"
 msgstr "Velikost kazalca"
 
-#: gtk/inspector/visual.ui:220
+#: gtk/inspector/visual.ui:219
 msgid "Icon Theme"
 msgstr "Tema ikon"
 
-#: gtk/inspector/visual.ui:245
+#: gtk/inspector/visual.ui:244
 msgid "Text Direction"
 msgstr "Usmerjenost besedila"
 
 #. translators: these strings must be separated by newlines
-#: gtk/inspector/visual.ui:260
+#: gtk/inspector/visual.ui:259
 msgid ""
 "Left-to-Right\n"
 "Right-to-Left"
@@ -5392,20 +5392,20 @@ msgstr ""
 "Z leve proti desni\n"
 "Z desne proti levi"
 
-#: gtk/inspector/visual.ui:277
+#: gtk/inspector/visual.ui:276
 msgid "Animations"
 msgstr "Animacije"
 
-#: gtk/inspector/visual.ui:302
+#: gtk/inspector/visual.ui:301
 msgid "Slowdown"
 msgstr "Upočasni"
 
-#: gtk/inspector/visual.ui:437
+#: gtk/inspector/visual.ui:436
 msgid "Rendering"
 msgstr "Izrisovanje"
 
 #. translators: these strings must be separated by newlines
-#: gtk/inspector/visual.ui:452
+#: gtk/inspector/visual.ui:451
 msgctxt "Font rendering"
 msgid ""
 "Automatic\n"
@@ -5414,198 +5414,198 @@ msgstr ""
 "Samodejno\n"
 "Ročno"
 
-#: gtk/inspector/visual.ui:479
+#: gtk/inspector/visual.ui:478
 msgid "Show Framerate"
 msgstr "Pokaži hitrost sličic"
 
-#: gtk/inspector/visual.ui:507
+#: gtk/inspector/visual.ui:506
 msgid "Show Frame Times"
 msgstr "Pokaži čase sličic"
 
-#: gtk/inspector/visual.ui:539
+#: gtk/inspector/visual.ui:538
 msgid "Show Graphic Updates"
 msgstr "Pokaži grafične posodobitve"
 
-#: gtk/inspector/visual.ui:559
+#: gtk/inspector/visual.ui:558
 msgid ""
 "Tints all the places where the current renderer uses Cairo instead of the "
 "GPU."
 msgstr ""
 "Obarva vsa mesta, kjer trenutni izrisovalnik uporablja Kairo namesto GPU."
 
-#: gtk/inspector/visual.ui:565
+#: gtk/inspector/visual.ui:564
 msgid "Show Cairo Rendering"
 msgstr "Pokaži izrisovanje Cairo"
 
-#: gtk/inspector/visual.ui:590
+#: gtk/inspector/visual.ui:589
 msgid "Show Baselines"
 msgstr "Pokaži črte vrstic"
 
-#: gtk/inspector/visual.ui:618
+#: gtk/inspector/visual.ui:617
 msgid "Show Layout Borders"
 msgstr "Pokaži razporeditev okvirjev"
 
-#: gtk/inspector/visual.ui:683
+#: gtk/inspector/visual.ui:682
 msgid "CSS Padding"
 msgstr "Blazinjenje CSS"
 
-#: gtk/inspector/visual.ui:693
+#: gtk/inspector/visual.ui:692
 msgid "CSS Border"
 msgstr "Obroba CSS"
 
-#: gtk/inspector/visual.ui:703
+#: gtk/inspector/visual.ui:702
 msgid "CSS Margin"
 msgstr "Rob CSS"
 
-#: gtk/inspector/visual.ui:713
+#: gtk/inspector/visual.ui:712
 msgid "Widget Margin"
 msgstr "Robovi gradnika"
 
-#: gtk/inspector/visual.ui:748
+#: gtk/inspector/visual.ui:747
 msgid "Show Focus"
 msgstr "Pokaži žarišče"
 
-#: gtk/inspector/visual.ui:773
+#: gtk/inspector/visual.ui:772
 msgid "Show Accessibility warnings"
 msgstr "Pokaži opozorila o dostopnosti"
 
-#: gtk/inspector/visual.ui:798
+#: gtk/inspector/visual.ui:797
 msgid "Show Graphics Offload"
 msgstr "Pokaži grafično razbremenitev"
 
-#: gtk/inspector/visual.ui:833
+#: gtk/inspector/visual.ui:832
 msgid "Show Touch UI"
 msgstr "Pokaži vmesnik na dotik"
 
-#: gtk/inspector/visual.ui:864
+#: gtk/inspector/visual.ui:863
 msgid "Inspect Inspector"
 msgstr "Preuči inšpektorja"
 
-#: gtk/inspector/window.ui:27
+#: gtk/inspector/window.ui:26
 msgid "Select an Object"
 msgstr "Izbor predmeta"
 
-#: gtk/inspector/window.ui:50 gtk/inspector/window.ui:131
+#: gtk/inspector/window.ui:49 gtk/inspector/window.ui:130
 msgid "Show Details"
 msgstr "Pokaži podrobnosti"
 
-#: gtk/inspector/window.ui:73
+#: gtk/inspector/window.ui:72
 msgid "Show all Objects"
 msgstr "Pokaži vse predmete"
 
-#: gtk/inspector/window.ui:149
+#: gtk/inspector/window.ui:148
 msgid "Show all Resources"
 msgstr "Pokaži vse vire"
 
-#: gtk/inspector/window.ui:179
+#: gtk/inspector/window.ui:178
 msgid "Collect Statistics"
 msgstr "Zbiranje statistike"
 
-#: gtk/inspector/window.ui:239
+#: gtk/inspector/window.ui:238
 msgid "Objects"
 msgstr "Predmeti"
 
-#: gtk/inspector/window.ui:279
+#: gtk/inspector/window.ui:278
 msgid "Toggle Sidebar"
 msgstr "Preklopi stransko okno"
 
-#: gtk/inspector/window.ui:309
+#: gtk/inspector/window.ui:308
 msgid "Refresh action state"
 msgstr "Osveži stanje dejanja"
 
-#: gtk/inspector/window.ui:347
+#: gtk/inspector/window.ui:346
 msgid "Include debug information"
 msgstr "Vključi podatke za odpravljanje napak"
 
-#: gtk/inspector/window.ui:410
+#: gtk/inspector/window.ui:409
 msgid "Previous object"
 msgstr "Predhodni predmet"
 
-#: gtk/inspector/window.ui:425
+#: gtk/inspector/window.ui:424
 msgid "Child object"
 msgstr "Podrejeni predmet"
 
-#: gtk/inspector/window.ui:440
+#: gtk/inspector/window.ui:439
 msgid "Previous sibling"
 msgstr "Predhodni podrejeni predmet"
 
-#: gtk/inspector/window.ui:446
+#: gtk/inspector/window.ui:445
 msgid "List Position"
 msgstr "Položaj seznama"
 
-#: gtk/inspector/window.ui:461
+#: gtk/inspector/window.ui:460
 msgid "Next sibling"
 msgstr "Naslednji podrejeni predmet"
 
-#: gtk/inspector/window.ui:491
+#: gtk/inspector/window.ui:490
 msgid "Miscellaneous"
 msgstr "Razno"
 
-#: gtk/inspector/window.ui:512 gtk/print/ui/gtkprintunixdialog.ui:451
+#: gtk/inspector/window.ui:511 gtk/print/ui/gtkprintunixdialog.ui:446
 msgid "Layout"
 msgstr "Razporeditev"
 
-#: gtk/inspector/window.ui:523
+#: gtk/inspector/window.ui:522
 msgid "CSS Nodes"
 msgstr "Vozlišča CSS"
 
-#: gtk/inspector/window.ui:534
+#: gtk/inspector/window.ui:533
 msgid "Size Groups"
 msgstr "Velikostne skupine"
 
-#: gtk/inspector/window.ui:543 gtk/inspector/window.ui:552
+#: gtk/inspector/window.ui:542 gtk/inspector/window.ui:551
 msgid "Data"
 msgstr "Podatki"
 
-#: gtk/inspector/window.ui:562
+#: gtk/inspector/window.ui:561
 msgid "Actions"
 msgstr "Dejanja"
 
-#: gtk/inspector/window.ui:573
+#: gtk/inspector/window.ui:572
 msgid "Menu"
 msgstr "Meni"
 
-#: gtk/inspector/window.ui:582
+#: gtk/inspector/window.ui:581
 msgid "Controllers"
 msgstr "Nadzorniki"
 
-#: gtk/inspector/window.ui:592
+#: gtk/inspector/window.ui:591
 msgid "Magnifier"
 msgstr "Povečevalo"
 
-#: gtk/inspector/window.ui:613
+#: gtk/inspector/window.ui:612
 msgid "Accessibility"
 msgstr "Dostopnost"
 
-#: gtk/inspector/window.ui:648
+#: gtk/inspector/window.ui:647
 msgid "Global"
 msgstr "Splošno"
 
-#: gtk/inspector/window.ui:661
+#: gtk/inspector/window.ui:660
 msgid "Information"
 msgstr "Podrobnosti"
 
-#: gtk/inspector/window.ui:670
+#: gtk/inspector/window.ui:669
 msgid "Settings"
 msgstr "Nastavitve"
 
-#: gtk/inspector/window.ui:679
+#: gtk/inspector/window.ui:678
 msgid "Resources"
 msgstr "Viri"
 
-#: gtk/inspector/window.ui:700
+#: gtk/inspector/window.ui:699
 msgid "Statistics"
 msgstr "Statistika"
 
-#: gtk/inspector/window.ui:711
+#: gtk/inspector/window.ui:710
 msgid "Logging"
 msgstr "Beleženje"
 
-#: gtk/inspector/window.ui:726
+#: gtk/inspector/window.ui:725
 msgid "CSS"
 msgstr "CSS"
 
-#: gtk/inspector/window.ui:735
+#: gtk/inspector/window.ui:734
 msgid "Recorder"
 msgstr "Snemalnik"
 
@@ -7119,394 +7119,394 @@ msgctxt "paper size"
 msgid "ROC 8k"
 msgstr "ROC 8k"
 
-#: gtk/ui/gtkaboutdialog.ui:15
+#: gtk/ui/gtkaboutdialog.ui:14
 msgid "Pages"
 msgstr "Strani"
 
-#: gtk/ui/gtkaboutdialog.ui:43
+#: gtk/ui/gtkaboutdialog.ui:42
 msgid "Logo"
 msgstr "Logotip"
 
-#: gtk/ui/gtkaboutdialog.ui:68
+#: gtk/ui/gtkaboutdialog.ui:67
 msgid "About"
 msgstr "O programu"
 
-#: gtk/ui/gtkaboutdialog.ui:129 gtk/ui/gtkaboutdialog.ui:157
+#: gtk/ui/gtkaboutdialog.ui:128 gtk/ui/gtkaboutdialog.ui:156
 msgid "Credits"
 msgstr "Zasluge"
 
-#: gtk/ui/gtkaboutdialog.ui:221
+#: gtk/ui/gtkaboutdialog.ui:220
 msgid "System"
 msgstr "Sistem"
 
-#: gtk/ui/gtkaboutdialog.ui:240
+#: gtk/ui/gtkaboutdialog.ui:239
 msgid "System Information"
 msgstr "Informacije o sistemu"
 
-#: gtk/ui/gtkappchooserdialog.ui:4
+#: gtk/ui/gtkappchooserdialog.ui:3
 msgid "Select App"
 msgstr "Izbor programa"
 
-#: gtk/ui/gtkappchooserdialog.ui:66
+#: gtk/ui/gtkappchooserdialog.ui:65
 msgid "_View All Apps"
 msgstr "Pokaži vse _programe"
 
-#: gtk/ui/gtkappchooserdialog.ui:72
+#: gtk/ui/gtkappchooserdialog.ui:71
 msgid "_Find New Apps"
 msgstr "_Najdi nove programe"
 
-#: gtk/ui/gtkappchooserwidget.ui:40
+#: gtk/ui/gtkappchooserwidget.ui:39
 msgid "No applications found."
 msgstr "Ni najdenih programov."
 
-#: gtk/ui/gtkapplication-quartz.ui:13
+#: gtk/ui/gtkapplication-quartz.ui:12
 msgid "Preferences"
 msgstr "Možnosti"
 
-#: gtk/ui/gtkapplication-quartz.ui:19
+#: gtk/ui/gtkapplication-quartz.ui:18
 msgid "Services"
 msgstr "Storitve"
 
-#: gtk/ui/gtkapplication-quartz.ui:25
+#: gtk/ui/gtkapplication-quartz.ui:24
 msgid "Hide %s"
 msgstr "Skrij %s"
 
-#: gtk/ui/gtkapplication-quartz.ui:30
+#: gtk/ui/gtkapplication-quartz.ui:29
 msgid "Hide Others"
 msgstr "Skrij ostalo"
 
-#: gtk/ui/gtkapplication-quartz.ui:35
+#: gtk/ui/gtkapplication-quartz.ui:34
 msgid "Show All"
 msgstr "Pokaži vse"
 
-#: gtk/ui/gtkapplication-quartz.ui:42
+#: gtk/ui/gtkapplication-quartz.ui:41
 msgid "Quit %s"
 msgstr "Končaj %s"
 
-#: gtk/ui/gtkapplication-quartz.ui:53
+#: gtk/ui/gtkapplication-quartz.ui:52
 msgid "Undo"
 msgstr "Razveljavi"
 
-#: gtk/ui/gtkapplication-quartz.ui:57
+#: gtk/ui/gtkapplication-quartz.ui:56
 msgid "Redo"
 msgstr "Ponovi"
 
-#: gtk/ui/gtkapplication-quartz.ui:63
+#: gtk/ui/gtkapplication-quartz.ui:62
 msgid "Cut"
 msgstr "Izreži"
 
-#: gtk/ui/gtkapplication-quartz.ui:67
+#: gtk/ui/gtkapplication-quartz.ui:66
 msgid "Copy"
 msgstr "Kopiraj"
 
-#: gtk/ui/gtkapplication-quartz.ui:71
+#: gtk/ui/gtkapplication-quartz.ui:70
 msgid "Paste"
 msgstr "Prilepi"
 
-#: gtk/ui/gtkapplication-quartz.ui:75
+#: gtk/ui/gtkapplication-quartz.ui:74
 msgid "Delete"
 msgstr "Izbriši"
 
-#: gtk/ui/gtkapplication-quartz.ui:79
+#: gtk/ui/gtkapplication-quartz.ui:78
 msgid "Select All"
 msgstr "Izberi vse"
 
-#: gtk/ui/gtkapplication-quartz.ui:85
+#: gtk/ui/gtkapplication-quartz.ui:84
 msgid "_Window"
 msgstr "_Okno"
 
-#: gtk/ui/gtkassistant.ui:64
+#: gtk/ui/gtkassistant.ui:63
 msgid "_Finish"
 msgstr "_Končaj"
 
-#: gtk/ui/gtkassistant.ui:75
+#: gtk/ui/gtkassistant.ui:74
 msgid "_Back"
 msgstr "_Nazaj"
 
-#: gtk/ui/gtkassistant.ui:86
+#: gtk/ui/gtkassistant.ui:85
 msgid "_Next"
 msgstr "_Naslednji"
 
-#: gtk/ui/gtkcolorchooserdialog.ui:4
+#: gtk/ui/gtkcolorchooserdialog.ui:3
 msgid "Select a Color"
 msgstr "Izberite barvo"
 
-#: gtk/ui/gtkcoloreditor.ui:43 gtk/ui/gtkcoloreditor.ui:53
+#: gtk/ui/gtkcoloreditor.ui:42 gtk/ui/gtkcoloreditor.ui:52
 msgid "Pick a color from the screen"
 msgstr "Izbor barve na zaslonu"
 
-#: gtk/ui/gtkcoloreditor.ui:66
+#: gtk/ui/gtkcoloreditor.ui:65
 msgid "The current color"
 msgstr "Trenutna barva"
 
-#: gtk/ui/gtkcoloreditor.ui:84
+#: gtk/ui/gtkcoloreditor.ui:83
 msgid "Hexadecimal color or color name"
 msgstr "Heksadecimalna vrednost barve oziroma ime barve"
 
-#: gtk/ui/gtkcoloreditor.ui:99
+#: gtk/ui/gtkcoloreditor.ui:98
 msgid "Hue"
 msgstr "Odtenek"
 
-#: gtk/ui/gtkcoloreditor.ui:115
+#: gtk/ui/gtkcoloreditor.ui:114
 msgid "Alpha value"
 msgstr "Vrednost alfe"
 
-#: gtk/ui/gtkcoloreditor.ui:133
+#: gtk/ui/gtkcoloreditor.ui:132
 msgid "Saturation and value"
 msgstr "Vrednost barvnega odtenka"
 
-#: gtk/ui/gtkcoloreditor.ui:157
+#: gtk/ui/gtkcoloreditor.ui:156
 msgctxt "Color channel"
 msgid "A"
 msgstr "A"
 
-#: gtk/ui/gtkcoloreditor.ui:193
+#: gtk/ui/gtkcoloreditor.ui:192
 msgctxt "Color channel"
 msgid "H"
 msgstr "H"
 
-#: gtk/ui/gtkcoloreditor.ui:230
+#: gtk/ui/gtkcoloreditor.ui:229
 msgctxt "Color Channel"
 msgid "S"
 msgstr "S"
 
-#: gtk/ui/gtkcoloreditor.ui:239
+#: gtk/ui/gtkcoloreditor.ui:238
 msgctxt "Color Channel"
 msgid "V"
 msgstr "V"
 
-#: gtk/ui/gtkdropdown.ui:26
+#: gtk/ui/gtkdropdown.ui:25
 msgid "(None)"
 msgstr "(Brez)"
 
-#: gtk/ui/gtkdropdown.ui:79
+#: gtk/ui/gtkdropdown.ui:78
 msgid "Search…"
 msgstr "Poišči …"
 
-#: gtk/ui/gtkemojichooser.ui:71 gtk/ui/gtkemojichooser.ui:241
-msgctxt "emoji category"
-msgid "Smileys & People"
-msgstr "Izrazne ikone in Ljudje"
-
-#: gtk/ui/gtkemojichooser.ui:96 gtk/ui/gtkemojichooser.ui:250
-msgctxt "emoji category"
-msgid "Body & Clothing"
-msgstr "Telo in Oblačila"
-
-#: gtk/ui/gtkemojichooser.ui:121 gtk/ui/gtkemojichooser.ui:259
-msgctxt "emoji category"
-msgid "Animals & Nature"
-msgstr "Živali in Narava"
-
-#: gtk/ui/gtkemojichooser.ui:135 gtk/ui/gtkemojichooser.ui:268
-msgctxt "emoji category"
-msgid "Food & Drink"
-msgstr "Hrana in Pijača"
-
-#: gtk/ui/gtkemojichooser.ui:149 gtk/ui/gtkemojichooser.ui:277
-msgctxt "emoji category"
-msgid "Travel & Places"
-msgstr "Potovanja in Mesta"
-
-#: gtk/ui/gtkemojichooser.ui:163 gtk/ui/gtkemojichooser.ui:286
-msgctxt "emoji category"
-msgid "Activities"
-msgstr "Dejavnosti"
-
-#: gtk/ui/gtkemojichooser.ui:177 gtk/ui/gtkemojichooser.ui:295
-msgctxt "emoji category"
-msgid "Objects"
-msgstr "Predmeti"
-
-#: gtk/ui/gtkemojichooser.ui:191 gtk/ui/gtkemojichooser.ui:304
-msgctxt "emoji category"
-msgid "Symbols"
-msgstr "Simboli"
-
-#: gtk/ui/gtkemojichooser.ui:205 gtk/ui/gtkemojichooser.ui:313
-msgctxt "emoji category"
-msgid "Flags"
-msgstr "Zastave"
-
-#: gtk/ui/gtkemojichooser.ui:232
+#: gtk/ui/gtkemojichooser.ui:131
 msgctxt "emoji category"
 msgid "Recent"
 msgstr "Nedavno"
 
-#: gtk/ui/gtkfilechooserwidget.ui:71
+#: gtk/ui/gtkemojichooser.ui:142
+msgctxt "emoji category"
+msgid "Smileys & People"
+msgstr "Izrazne ikone in Ljudje"
+
+#: gtk/ui/gtkemojichooser.ui:153
+msgctxt "emoji category"
+msgid "Body & Clothing"
+msgstr "Telo in Oblačila"
+
+#: gtk/ui/gtkemojichooser.ui:164
+msgctxt "emoji category"
+msgid "Animals & Nature"
+msgstr "Živali in Narava"
+
+#: gtk/ui/gtkemojichooser.ui:175
+msgctxt "emoji category"
+msgid "Food & Drink"
+msgstr "Hrana in Pijača"
+
+#: gtk/ui/gtkemojichooser.ui:186
+msgctxt "emoji category"
+msgid "Travel & Places"
+msgstr "Potovanja in Mesta"
+
+#: gtk/ui/gtkemojichooser.ui:197
+msgctxt "emoji category"
+msgid "Activities"
+msgstr "Dejavnosti"
+
+#: gtk/ui/gtkemojichooser.ui:208
+msgctxt "emoji category"
+msgid "Objects"
+msgstr "Predmeti"
+
+#: gtk/ui/gtkemojichooser.ui:219
+msgctxt "emoji category"
+msgid "Symbols"
+msgstr "Simboli"
+
+#: gtk/ui/gtkemojichooser.ui:230
+msgctxt "emoji category"
+msgid "Flags"
+msgstr "Zastave"
+
+#: gtk/ui/gtkfilechooserwidget.ui:70
 msgid "Create Folder"
 msgstr "Ustvari mapo"
 
-#: gtk/ui/gtkfilechooserwidget.ui:205
+#: gtk/ui/gtkfilechooserwidget.ui:204
 msgid "Remote location — only searching the current folder"
 msgstr "Oddaljeno mesto — iskanje le trenutne mape"
 
-#: gtk/ui/gtkfilechooserwidget.ui:301
+#: gtk/ui/gtkfilechooserwidget.ui:300
 msgid "Filter"
 msgstr "Filter"
 
-#: gtk/ui/gtkfilechooserwidget.ui:334
+#: gtk/ui/gtkfilechooserwidget.ui:333
 msgid "Folder Name"
 msgstr "Ime mape"
 
-#: gtk/ui/gtkfilechooserwidget.ui:358
+#: gtk/ui/gtkfilechooserwidget.ui:357
 msgid "_Create"
 msgstr "_Ustvari"
 
-#: gtk/ui/gtkfontchooserdialog.ui:4
+#: gtk/ui/gtkfontchooserdialog.ui:3
 msgid "Select Font"
 msgstr "Izbor pisave"
 
-#: gtk/ui/gtkfontchooserwidget.ui:67 gtk/ui/gtkfontchooserwidget.ui:70
+#: gtk/ui/gtkfontchooserwidget.ui:66 gtk/ui/gtkfontchooserwidget.ui:69
 msgid "Search font name"
 msgstr "Poišči pisavo po imenu"
 
-#: gtk/ui/gtkfontchooserwidget.ui:77 gtk/ui/gtkfontchooserwidget.ui:80
+#: gtk/ui/gtkfontchooserwidget.ui:76 gtk/ui/gtkfontchooserwidget.ui:79
 msgid "Filters"
 msgstr "Filtri"
 
-#: gtk/ui/gtkfontchooserwidget.ui:92
+#: gtk/ui/gtkfontchooserwidget.ui:91
 msgid "Filter by"
 msgstr "Filtriraj po"
 
-#: gtk/ui/gtkfontchooserwidget.ui:102
+#: gtk/ui/gtkfontchooserwidget.ui:101
 msgid "Monospace"
 msgstr "Pisava s stalno širino"
 
-#: gtk/ui/gtkfontchooserwidget.ui:107
+#: gtk/ui/gtkfontchooserwidget.ui:106
 msgid "Language"
 msgstr "Jezik"
 
-#: gtk/ui/gtkfontchooserwidget.ui:209 gtk/ui/gtkfontchooserwidget.ui:211
-#: gtk/ui/gtkfontchooserwidget.ui:361 gtk/ui/gtkfontchooserwidget.ui:365
+#: gtk/ui/gtkfontchooserwidget.ui:207 gtk/ui/gtkfontchooserwidget.ui:209
+#: gtk/ui/gtkfontchooserwidget.ui:359 gtk/ui/gtkfontchooserwidget.ui:363
 msgid "Preview Font"
 msgstr "Predogled pisave"
 
-#: gtk/ui/gtkfontchooserwidget.ui:307
+#: gtk/ui/gtkfontchooserwidget.ui:305
 msgid "No Fonts Found"
 msgstr "Ni najdenih pisav"
 
-#: gtk/ui/gtkfontchooserwidget.ui:345
+#: gtk/ui/gtkfontchooserwidget.ui:343
 msgid "Font Name"
 msgstr "Ime pisave"
 
-#: gtk/ui/gtkfontchooserwidget.ui:390
+#: gtk/ui/gtkfontchooserwidget.ui:388
 msgid "Font Variation Axes"
 msgstr "Osi variacij pisave"
 
-#: gtk/ui/gtkfontchooserwidget.ui:438
+#: gtk/ui/gtkfontchooserwidget.ui:436
 msgid "Font Features"
 msgstr "Funkcionalnosti pisave"
 
-#: gtk/ui/gtkmediacontrols.ui:45
+#: gtk/ui/gtkmediacontrols.ui:44
 msgctxt "media controls"
 msgid "Position"
 msgstr "Položaj"
 
-#: gtk/ui/gtkmediacontrols.ui:61
+#: gtk/ui/gtkmediacontrols.ui:60
 msgctxt "media controls"
 msgid "Volume"
 msgstr "Glasnost"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:30
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:29
 msgid "_Format for:"
 msgstr "_Vrsta za:"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:54
-#: gtk/print/ui/gtkprintunixdialog.ui:704
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:53
+#: gtk/print/ui/gtkprintunixdialog.ui:699
 msgid "_Paper size:"
 msgstr "_Velikost papirja:"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:89
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:88
 msgid "_Orientation:"
 msgstr "_Usmerjenost:"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:101
-#: gtk/print/ui/gtkprintunixdialog.ui:744
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:100
+#: gtk/print/ui/gtkprintunixdialog.ui:739
 msgid "Portrait"
 msgstr "Pokončno"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:112
-#: gtk/print/ui/gtkprintunixdialog.ui:746
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:111
+#: gtk/print/ui/gtkprintunixdialog.ui:741
 msgid "Reverse portrait"
 msgstr "Obrnjeno pokončno"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:124
-#: gtk/print/ui/gtkprintunixdialog.ui:745
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:123
+#: gtk/print/ui/gtkprintunixdialog.ui:740
 msgid "Landscape"
 msgstr "Ležeče"
 
-#: gtk/print/ui/gtkpagesetupunixdialog.ui:135
-#: gtk/print/ui/gtkprintunixdialog.ui:747
+#: gtk/print/ui/gtkpagesetupunixdialog.ui:134
+#: gtk/print/ui/gtkprintunixdialog.ui:742
 msgid "Reverse landscape"
 msgstr "Obrnjeno ležeče"
 
-#: gtk/ui/gtkplacesview.ui:16
+#: gtk/ui/gtkplacesview.ui:15
 msgid "Server Addresses"
 msgstr "Naslovi strežnika"
 
-#: gtk/ui/gtkplacesview.ui:26
+#: gtk/ui/gtkplacesview.ui:25
 msgid ""
 "Server addresses are made up of a protocol prefix and an address. Examples:"
 msgstr ""
 "Naslovi strežnikov so sestavljeni in predpone protokola in naslova. Primeri:"
 
-#: gtk/ui/gtkplacesview.ui:52
+#: gtk/ui/gtkplacesview.ui:51
 msgid "Available Protocols"
 msgstr "Razpoložljivi protokoli"
 
 #. Translators: Server as any successfully connected network address
-#: gtk/ui/gtkplacesview.ui:100
+#: gtk/ui/gtkplacesview.ui:99
 msgid "No recent servers found"
 msgstr "Ni najdenih nedavnih strežnikov"
 
-#: gtk/ui/gtkplacesview.ui:123
+#: gtk/ui/gtkplacesview.ui:122
 msgid "Recent Servers"
 msgstr "Nedavni strežniki"
 
-#: gtk/ui/gtkplacesview.ui:201
+#: gtk/ui/gtkplacesview.ui:200
 msgid "No results found"
 msgstr "Ni zadetkov"
 
-#: gtk/ui/gtkplacesview.ui:229
+#: gtk/ui/gtkplacesview.ui:228
 msgid "Connect to _Server"
 msgstr "Poveži s _strežnikom"
 
-#: gtk/ui/gtkplacesview.ui:252
+#: gtk/ui/gtkplacesview.ui:251
 msgid "Enter server address…"
 msgstr "Vpis naslova strežnika …"
 
-#: gtk/ui/gtkplacesview.ui:265
+#: gtk/ui/gtkplacesview.ui:264
 msgid "Show recent servers"
 msgstr "Pokaži nedavne strežnike"
 
 #. this is the header for the printer status column in the print dialog
-#: gtk/print/ui/gtkprintunixdialog.ui:142
+#: gtk/print/ui/gtkprintunixdialog.ui:138
 msgid "Status"
 msgstr "Stanje"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:196
+#: gtk/print/ui/gtkprintunixdialog.ui:191
 msgid "Range"
 msgstr "Obseg"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:214
+#: gtk/print/ui/gtkprintunixdialog.ui:209
 msgid "_All Pages"
 msgstr "_Vse strani"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:227
+#: gtk/print/ui/gtkprintunixdialog.ui:222
 msgid "C_urrent Page"
 msgstr "_Trenutna stran"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:241
+#: gtk/print/ui/gtkprintunixdialog.ui:236
 msgid "Se_lection"
 msgstr "_Izbira"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:256
+#: gtk/print/ui/gtkprintunixdialog.ui:251
 msgid "Pag_es:"
 msgstr "_Strani:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:260
-#: gtk/print/ui/gtkprintunixdialog.ui:273
+#: gtk/print/ui/gtkprintunixdialog.ui:255
+#: gtk/print/ui/gtkprintunixdialog.ui:268
 msgid ""
 "Specify one or more page ranges,\n"
 " e.g. 1–3, 7, 11"
@@ -7514,27 +7514,27 @@ msgstr ""
 "Določite enega ali več obsegov strani,\n"
 " npr. 1–3, 7, 11"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:299
+#: gtk/print/ui/gtkprintunixdialog.ui:294
 msgid "Copies"
 msgstr "Kopije"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:317
+#: gtk/print/ui/gtkprintunixdialog.ui:312
 msgid "Copie_s:"
 msgstr "_Kopije:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:340
+#: gtk/print/ui/gtkprintunixdialog.ui:335
 msgid "C_ollate"
 msgstr "_Zloži"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:351
+#: gtk/print/ui/gtkprintunixdialog.ui:346
 msgid "_Reverse"
 msgstr "_Obrnjeno"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:364
+#: gtk/print/ui/gtkprintunixdialog.ui:359
 msgid "Page ordering preview"
 msgstr "Predogled zaporedja strani"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:365
+#: gtk/print/ui/gtkprintunixdialog.ui:360
 msgid ""
 "A visualization of the effect of the collate and reverse options on the page "
 "ordering"
@@ -7542,101 +7542,101 @@ msgstr ""
 "Ponazoritev učinka možnosti zbiranja strani in obratnega zaporedja pri "
 "razvrščanju strani"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:424
+#: gtk/print/ui/gtkprintunixdialog.ui:419
 msgid "General"
 msgstr "Splošno"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:470
+#: gtk/print/ui/gtkprintunixdialog.ui:465
 msgid "T_wo-sided:"
 msgstr "_Dvostransko:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:492
+#: gtk/print/ui/gtkprintunixdialog.ui:487
 msgid "Pages per _side:"
 msgstr "Strani na _stran:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:516
+#: gtk/print/ui/gtkprintunixdialog.ui:511
 msgid "Page or_dering:"
 msgstr "Vrstni _red strani:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:539
+#: gtk/print/ui/gtkprintunixdialog.ui:534
 msgid "_Only print:"
 msgstr "Natisni _samo:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:555
+#: gtk/print/ui/gtkprintunixdialog.ui:550
 msgid "All sheets"
 msgstr "Vse liste"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:556
+#: gtk/print/ui/gtkprintunixdialog.ui:551
 msgid "Even sheets"
 msgstr "Sode liste"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:557
+#: gtk/print/ui/gtkprintunixdialog.ui:552
 msgid "Odd sheets"
 msgstr "Lihe liste"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:571
+#: gtk/print/ui/gtkprintunixdialog.ui:566
 msgid "Sc_ale:"
 msgstr "_Merilo:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:587
+#: gtk/print/ui/gtkprintunixdialog.ui:582
 msgid "Scale in percent"
 msgstr "Merilo v odstotkih"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:619
+#: gtk/print/ui/gtkprintunixdialog.ui:614
 msgid "Paper"
 msgstr "Papir"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:638
+#: gtk/print/ui/gtkprintunixdialog.ui:633
 msgid "Paper _type:"
 msgstr "V_rsta papirja:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:660
+#: gtk/print/ui/gtkprintunixdialog.ui:655
 msgid "Paper _source:"
 msgstr "_Vir papirja:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:682
+#: gtk/print/ui/gtkprintunixdialog.ui:677
 msgid "Output t_ray:"
 msgstr "Izhodni p_ult:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:727
+#: gtk/print/ui/gtkprintunixdialog.ui:722
 msgid "Or_ientation:"
 msgstr "_Usmerjenost:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:770
+#: gtk/print/ui/gtkprintunixdialog.ui:765
 msgid "Page layout preview"
 msgstr "Predogled postavitve strani"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:806
+#: gtk/print/ui/gtkprintunixdialog.ui:801
 msgid "Job Details"
 msgstr "Podrobnosti posla"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:821
+#: gtk/print/ui/gtkprintunixdialog.ui:816
 msgid "Pri_ority:"
 msgstr "_Prednost:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:842
+#: gtk/print/ui/gtkprintunixdialog.ui:837
 msgid "_Billing info:"
 msgstr "Podatki o _plačilu:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:875
+#: gtk/print/ui/gtkprintunixdialog.ui:870
 msgid "Print Document"
 msgstr "Natisni dokument"
 
 #. this is one of the choices for the print at option in the print dialog
-#: gtk/print/ui/gtkprintunixdialog.ui:888
+#: gtk/print/ui/gtkprintunixdialog.ui:883
 msgid "_Now"
 msgstr "_Zdaj"
 
 #. this is one of the choices for the print at option in the print dialog. It also serves as the label for an entry that allows the user to enter a time.
-#: gtk/print/ui/gtkprintunixdialog.ui:902
+#: gtk/print/ui/gtkprintunixdialog.ui:897
 msgid "A_t:"
 msgstr "_Ob:"
 
 #. Ability to parse the am/pm format depends on actual locale. You can remove the am/pm values below for your locale if they are not supported.
-#: gtk/print/ui/gtkprintunixdialog.ui:904
-#: gtk/print/ui/gtkprintunixdialog.ui:906
-#: gtk/print/ui/gtkprintunixdialog.ui:922
-#: gtk/print/ui/gtkprintunixdialog.ui:924
+#: gtk/print/ui/gtkprintunixdialog.ui:899
+#: gtk/print/ui/gtkprintunixdialog.ui:901
+#: gtk/print/ui/gtkprintunixdialog.ui:917
+#: gtk/print/ui/gtkprintunixdialog.ui:919
 msgid ""
 "Specify the time of print,\n"
 " e.g. 15∶30, 2∶35 pm, 14∶15∶20, 11∶46∶30 am, 4 pm"
@@ -7645,57 +7645,57 @@ msgstr ""
 " npr.: 15:30, 2:35 pm, 14:15:20, 11:46:30 am, 4 pm"
 
 #. this is one of the choices for the print at option in the print dialog. It means that the print job will not be printed until it explicitly gets 'released'.
-#: gtk/print/ui/gtkprintunixdialog.ui:936
+#: gtk/print/ui/gtkprintunixdialog.ui:931
 msgid "On _hold"
 msgstr "_Zadržano"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:938
-#: gtk/print/ui/gtkprintunixdialog.ui:939
+#: gtk/print/ui/gtkprintunixdialog.ui:933
+#: gtk/print/ui/gtkprintunixdialog.ui:934
 msgid "Hold the job until it is explicitly released"
 msgstr "Zadrži posel, dokler ni izrecno sproščen"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:966
+#: gtk/print/ui/gtkprintunixdialog.ui:961
 msgid "Add Cover Page"
 msgstr "Dodaj naslovno stran"
 
 #. this is the label used for the option in the print dialog that controls the front cover page.
-#: gtk/print/ui/gtkprintunixdialog.ui:981
+#: gtk/print/ui/gtkprintunixdialog.ui:976
 msgid "Be_fore:"
 msgstr "P_red:"
 
 #. this is the label used for the option in the print dialog that controls the back cover page.
-#: gtk/print/ui/gtkprintunixdialog.ui:1002
+#: gtk/print/ui/gtkprintunixdialog.ui:997
 msgid "_After:"
 msgstr "_Po:"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:1031
+#: gtk/print/ui/gtkprintunixdialog.ui:1026
 msgid "Job"
 msgstr "Posel"
 
 #. This will appear as a tab label in the print dialog.
-#: gtk/print/ui/gtkprintunixdialog.ui:1061
+#: gtk/print/ui/gtkprintunixdialog.ui:1056
 msgid "Image Quality"
 msgstr "Kakovost slike"
 
 #. This will appear as a tab label in the print dialog.
-#: gtk/print/ui/gtkprintunixdialog.ui:1090
+#: gtk/print/ui/gtkprintunixdialog.ui:1085
 msgid "Color"
 msgstr "Barva"
 
 #. This will appear as a tab label in the print dialog. It's a typographical term, as in "Binding and finishing"
-#: gtk/print/ui/gtkprintunixdialog.ui:1119
+#: gtk/print/ui/gtkprintunixdialog.ui:1114
 msgid "Finishing"
 msgstr "Zaključevanje"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:1148
+#: gtk/print/ui/gtkprintunixdialog.ui:1143
 msgid "Advanced"
 msgstr "Napredno"
 
-#: gtk/print/ui/gtkprintunixdialog.ui:1164
+#: gtk/print/ui/gtkprintunixdialog.ui:1159
 msgid "Some of the settings in the dialog conflict"
 msgstr "Nekatere nastavitve v pogovornem oknu so v sporu"
 
-#: gtk/ui/gtkvideo.ui:25
+#: gtk/ui/gtkvideo.ui:24
 msgid "Play"
 msgstr "Predvajaj"
 
@@ -7733,12 +7733,10 @@ msgstr ""
 #: tools/gtk-builder-tool-enumerate.c:56 tools/gtk-builder-tool-preview.c:179
 #: tools/gtk-builder-tool-preview.c:180 tools/gtk-builder-tool-screenshot.c:358
 #: tools/gtk-builder-tool-simplify.c:2709 tools/gtk-builder-tool-validate.c:268
-#: tools/gtk-image-tool-compare.c:44 tools/gtk-image-tool-info.c:80
+#: tools/gtk-image-tool-compare.c:45 tools/gtk-image-tool-info.c:80
 #: tools/gtk-image-tool-play.c:338 tools/gtk-path-tool-render.c:63
-#: tools/gtk-rendernode-tool-compare.c:68
-#: tools/gtk-rendernode-tool-convert.c:98
-#: tools/gtk-rendernode-tool-extract.c:200 tools/gtk-rendernode-tool-info.c:170
-#: tools/gtk-rendernode-tool-show.c:109
+#: tools/filters/compare.c:73 tools/filters/diff.c:38
+#: tools/filters/load-icon.c:108
 msgid "FILE"
 msgstr "DATOTEKA"
 
@@ -7771,8 +7769,6 @@ msgstr "Uporabi slog iz datoteke CSS"
 
 #: tools/gtk-builder-tool-preview.c:187 tools/gtk-builder-tool-screenshot.c:368
 #: tools/gtk-builder-tool-validate.c:275
-#: tools/gtk-rendernode-tool-benchmark.c:109
-#: tools/gtk-rendernode-tool-render.c:318 tools/gtk-rendernode-tool-show.c:117
 #, c-format
 msgid "Could not initialize windowing system\n"
 msgstr "Ni mogoče začeti okenskega sistema\n"
@@ -7785,7 +7781,7 @@ msgstr "Predogled vsebine datoteke."
 #: tools/gtk-builder-tool-simplify.c:2733 tools/gtk-builder-tool-validate.c:294
 #, c-format
 msgid "No .ui file specified\n"
-msgstr "Ni določene datoeke .ui\n"
+msgstr "Ni določene datoteke .ui\n"
 
 #: tools/gtk-builder-tool-preview.c:214
 #, c-format
@@ -7816,14 +7812,12 @@ msgstr ""
 "Datoteka %s obstaja.\n"
 "Za prepisovanje je na voljo zastavica --force.\n"
 
-#: tools/gtk-builder-tool-screenshot.c:330
-#: tools/gtk-rendernode-tool-render.c:251
+#: tools/gtk-builder-tool-screenshot.c:330 tools/filters/render.c:221
 #, c-format
 msgid "Output written to %s.\n"
 msgstr "Odvod je zapisan v %s.\n"
 
-#: tools/gtk-builder-tool-screenshot.c:334
-#: tools/gtk-rendernode-tool-render.c:255
+#: tools/gtk-builder-tool-screenshot.c:334 tools/filters/render.c:225
 #, c-format
 msgid "Failed to save %s: %s\n"
 msgstr "Datoteke %s ni mogoče shraniti: %s\n"
@@ -7840,11 +7834,10 @@ msgstr "Shrani kot datoteko vozlišča namesto zapisa PNG"
 msgid "Overwrite existing file"
 msgstr "Prepiši obstoječo datoteko"
 
-#: tools/gtk-builder-tool-screenshot.c:361 tools/gtk-image-tool-compare.c:47
+#: tools/gtk-builder-tool-screenshot.c:361 tools/gtk-image-tool-compare.c:49
 #: tools/gtk-image-tool-convert.c:143 tools/gtk-image-tool-play.c:339
 #: tools/gtk-image-tool-relabel.c:87 tools/gtk-image-tool-show.c:120
-#: tools/gtk-rendernode-tool-benchmark.c:100
-#: tools/gtk-rendernode-tool-render.c:311
+#: tools/gtk-rendernode-tool.c:103 tools/filters/render.c:281
 msgid "FILE…"
 msgstr "DATOTEKA …"
 
@@ -7987,67 +7980,83 @@ msgstr ""
 "  play         Predvaja animacijo\n"
 "\n"
 
-#: tools/gtk-image-tool-compare.c:44 tools/gtk-rendernode-tool-compare.c:68
+#: tools/gtk-image-tool-compare.c:45 tools/filters/compare.c:73
 msgid "Output file"
 msgstr "Izhodna datoteka"
 
-#: tools/gtk-image-tool-compare.c:58
+#: tools/gtk-image-tool-compare.c:46
+msgid "Don't talk"
+msgstr "Ne govori"
+
+#: tools/gtk-image-tool-compare.c:47
+msgid "Tolerance to allow in comparisons"
+msgstr "Dovoljena toleranca pri primerjavah"
+
+#: tools/gtk-image-tool-compare.c:47
+msgid "NUMBER"
+msgstr "ŠTEVILKA"
+
+#: tools/gtk-image-tool-compare.c:60
 msgid "Compare two images"
 msgstr "Primerjaj sliki"
 
-#: tools/gtk-image-tool-compare.c:71 tools/gtk-image-tool-convert.c:167
+#: tools/gtk-image-tool-compare.c:73 tools/gtk-image-tool-convert.c:167
 #: tools/gtk-image-tool-info.c:102 tools/gtk-image-tool-relabel.c:110
 #: tools/gtk-image-tool-show.c:142
 #, c-format
 msgid "No image file specified\n"
 msgstr "Slikovna datoteka ni določena\n"
 
-#: tools/gtk-image-tool-compare.c:77
+#: tools/gtk-image-tool-compare.c:79
 #, c-format
 msgid "Can only accept two image files\n"
 msgstr "Lahko sprejme samo dve slikovni datoteki\n"
 
-#: tools/gtk-image-tool-compare.c:90 tools/gtk-rendernode-tool-compare.c:123
+#: tools/gtk-image-tool-compare.c:92 tools/filters/compare.c:125
 #, c-format
 msgid "Could not save diff image to %s\n"
 msgstr "Slike diff ni možno shraniti v %s\n"
 
-#: tools/gtk-image-tool-compare.c:100 tools/gtk-rendernode-tool-compare.c:133
+#: tools/gtk-image-tool-compare.c:102 tools/filters/compare.c:135
 #, c-format
 msgid "Differences written to %s.\n"
 msgstr "Razlike so zapisane v %s.\n"
 
-#: tools/gtk-image-tool-compare.c:102 tools/gtk-rendernode-tool-compare.c:135
+#: tools/gtk-image-tool-compare.c:104 tools/filters/compare.c:137
 #, c-format
 msgid "The images are different.\n"
 msgstr "Sliki se razlikujeta.\n"
 
-#: tools/gtk-image-tool-compare.c:105 tools/gtk-rendernode-tool-compare.c:138
+#: tools/gtk-image-tool-compare.c:107 tools/filters/compare.c:140
 #, c-format
 msgid "No differences.\n"
 msgstr "Brez razlik.\n"
 
-#: tools/gtk-image-tool-convert.c:140
+#: tools/gtk-image-tool-convert.c:140 tools/filters/texture.c:95
 msgid "Format to use"
 msgstr "Oblika, ki jo želite uporabiti"
 
-#: tools/gtk-image-tool-convert.c:140
+#: tools/gtk-image-tool-convert.c:140 tools/filters/texture.c:95
 msgid "FORMAT"
 msgstr "OBLIKAZAPISA"
 
 #: tools/gtk-image-tool-convert.c:141 tools/gtk-image-tool-relabel.c:85
+#: tools/filters/texture.c:96
 msgid "Color state to use"
 msgstr "Barvno stanje, ki ga želite uporabiti"
 
 #: tools/gtk-image-tool-convert.c:141 tools/gtk-image-tool-relabel.c:85
+#: tools/filters/texture.c:96
 msgid "COLORSTATE"
 msgstr "BARVNOSTANJE"
 
 #: tools/gtk-image-tool-convert.c:142 tools/gtk-image-tool-relabel.c:86
+#: tools/filters/texture.c:97
 msgid "Color state to use, as cicp tuple"
 msgstr "Barvno stanje, ki ga je treba uporabiti, kot npr. dvojec cicp"
 
 #: tools/gtk-image-tool-convert.c:142 tools/gtk-image-tool-relabel.c:86
+#: tools/filters/texture.c:97
 msgid "CICP"
 msgstr "CICP"
 
@@ -8060,7 +8069,7 @@ msgstr "Pretvorite sliko v drugo obliko ali barvno stanje."
 msgid "Can only accept a single image file and output file\n"
 msgstr "Lahko sprejme samo eno slikovno datoteko in izhodno datoteko\n"
 
-#: tools/gtk-image-tool-convert.c:187
+#: tools/gtk-image-tool-convert.c:187 tools/filters/texture.c:133
 #, c-format
 msgid ""
 "Not a memory format: %s\n"
@@ -8071,7 +8080,7 @@ msgstr ""
 "Možne vrednosti:\n"
 "  %s\n"
 
-#: tools/gtk-image-tool-convert.c:204
+#: tools/gtk-image-tool-convert.c:204 tools/filters/texture.c:152
 #, c-format
 msgid ""
 "Not a color state: %s\n"
@@ -8083,11 +8092,13 @@ msgstr ""
 "   %s\n"
 
 #: tools/gtk-image-tool-convert.c:214 tools/gtk-image-tool-relabel.c:141
+#: tools/filters/texture.c:164
 #, c-format
 msgid "Can't specify both --color-state and --cicp\n"
 msgstr "Ni mogoče hkrati določiti --color-state in --cicp\n"
 
 #: tools/gtk-image-tool-convert.c:222 tools/gtk-image-tool-relabel.c:149
+#: tools/filters/texture.c:172
 #, c-format
 msgid "Not a supported cicp tuple: %s\n"
 msgstr "Ni podprti n-terec cicp: %s\n"
@@ -8118,7 +8129,7 @@ msgstr "Lahko sprejme samo eno slikovno datoteko\n"
 msgid "Don't add a titlebar"
 msgstr "Ne dodaj vrstice naziva"
 
-#: tools/gtk-image-tool-play.c:332 tools/gtk-rendernode-tool-convert.c:97
+#: tools/gtk-image-tool-play.c:332 tools/filters/load-icon.c:105
 msgid "SIZE"
 msgstr "VELIKOST"
 
@@ -8363,7 +8374,7 @@ msgid "The output file"
 msgstr "Odvodna datoteka"
 
 #: tools/gtk-path-tool-render.c:64 tools/gtk-path-tool-show.c:116
-#: tools/gtk-rendernode-tool-convert.c:93
+#: tools/filters/load-icon.c:100
 msgid "Foreground color"
 msgstr "Barva pisave"
 
@@ -8371,10 +8382,9 @@ msgstr "Barva pisave"
 #: tools/gtk-path-tool-render.c:66 tools/gtk-path-tool-render.c:67
 #: tools/gtk-path-tool-show.c:116 tools/gtk-path-tool-show.c:117
 #: tools/gtk-path-tool-show.c:118 tools/gtk-path-tool-show.c:119
-#: tools/gtk-rendernode-tool-convert.c:93
-#: tools/gtk-rendernode-tool-convert.c:94
-#: tools/gtk-rendernode-tool-convert.c:95
-#: tools/gtk-rendernode-tool-convert.c:96
+#: tools/filters/load-icon.c:100 tools/filters/load-icon.c:101
+#: tools/filters/load-icon.c:102 tools/filters/load-icon.c:103
+#: tools/filters/load-icon.c:104
 msgid "COLOR"
 msgstr "BARVA"
 
@@ -8516,8 +8526,8 @@ msgid "Path Preview"
 msgstr "Predogled poti"
 
 #: tools/gtk-path-tool-show.c:131
-msgid "Line join (miter, miter-clip, round, bevel)"
-msgstr "Spoj črt (sredica, sredica-sponka, okrogla, izbočena)"
+msgid "Line join (miter, round, bevel)"
+msgstr "Spoj črt (sredica, okrogla, izbočena)"
 
 #: tools/gtk-path-tool-show.c:155
 msgid "Display the path."
@@ -8563,257 +8573,13 @@ msgstr "Vrednosti »%s« ni mogoče razčleniti kot barvo"
 msgid "Failed to parse '%s' as number"
 msgstr "Razčlenjevanje »%s« kot število je spodletelo"
 
-#: tools/gtk-rendernode-tool.c:35
-#, c-format
-msgid ""
-"Usage:\n"
-"  gtk4-rendernode-tool [COMMAND] [OPTION…] FILE\n"
-"\n"
-"Perform various tasks on GTK render nodes.\n"
-"\n"
-"Commands:\n"
-"  benchmark    Benchmark rendering of a node\n"
-"  compare      Compare nodes or images\n"
-"  convert      Convert into nodes\n"
-"  extract      Extract data urls\n"
-"  info         Provide information about the node\n"
-"  match        Match pattern in the node\n"
-"  show         Show the node\n"
-"  render       Take a screenshot of the node\n"
-"\n"
-msgstr ""
-"Uporaba:\n"
-"  gtk4-rendernode-tool [UKAZ] [MOŽNOST...] DATOTEKA\n"
-"\n"
-"Izvajanje različnih opravil z vozlišči izrisovanja GTK.\n"
-"\n"
-"Ukazi:\n"
-"  benchmark    Preizkusno izrisovanje vozlišča\n"
-"  compare      Primerja vozlišča ali slike\n"
-"  convert      Pretvori v vozlišča\n"
-"  extract      Izvleče url-je podatkov\n"
-"  info         Izpiše podatke o vozlišču\n"
-"  match        Zadeni vzorec v vozlišču\n"
-"  show         Pokaže vozlišče\n"
-"  render       Izdela zaslonsko sliko vozlišča\n"
-"\n"
+#: tools/gtk-rendernode-tool.c:102
+msgid "list all filters and exit"
+msgstr "Izpiši vse vrste datotek / filtre in končaj"
 
-#: tools/gtk-rendernode-tool-benchmark.c:97
-msgid "Add renderer to benchmark"
-msgstr "Dodaj izrisovalnik v preizkušanje"
-
-#: tools/gtk-rendernode-tool-benchmark.c:97
-#: tools/gtk-rendernode-tool-compare.c:66
-#: tools/gtk-rendernode-tool-render.c:308
-msgid "RENDERER"
-msgstr "IZRISOVALNIK"
-
-#: tools/gtk-rendernode-tool-benchmark.c:98
-msgid "Number of runs with each renderer"
-msgstr "Število ponovitev z vsakim izrisovalnikom"
-
-#: tools/gtk-rendernode-tool-benchmark.c:98
-msgid "RUNS"
-msgstr "PONOVITVE"
-
-#: tools/gtk-rendernode-tool-benchmark.c:99
-msgid "Don’t download result/wait for GPU to finish"
-msgstr "Ne prenašaj rezultatov/čakaj na zaključek dela GPE"
-
-#: tools/gtk-rendernode-tool-benchmark.c:117
-msgid "Benchmark rendering of a .node file."
-msgstr "Preizkusno izrisovanje datoteke .node."
-
-#: tools/gtk-rendernode-tool-benchmark.c:130
-#: tools/gtk-rendernode-tool-extract.c:222 tools/gtk-rendernode-tool-info.c:192
-#: tools/gtk-rendernode-tool-render.c:339 tools/gtk-rendernode-tool-show.c:138
-#, c-format
-msgid "No .node file specified\n"
-msgstr "Ni določene nobene datoteke .node\n"
-
-#: tools/gtk-rendernode-tool-benchmark.c:136
-#, c-format
-msgid "Can only benchmark a single .node file\n"
-msgstr "Preizkušati je mogoče le eno datoteko .node\n"
-
-#: tools/gtk-rendernode-tool-compare.c:66
-#: tools/gtk-rendernode-tool-render.c:308
-msgid "Renderer to use"
-msgstr "Izrisovalnik za uporabo"
-
-#: tools/gtk-rendernode-tool-compare.c:71
-msgid "FILE1 FILE2"
-msgstr "DATOTEKA1 DATOTEKA2"
-
-#: tools/gtk-rendernode-tool-compare.c:83
-msgid "Compare .node or .png files."
-msgstr "Primerjajte datoteke .node ali .png."
-
-#: tools/gtk-rendernode-tool-compare.c:96
-#, c-format
-msgid "Must specify two files\n"
-msgstr "Določiti morate dve datoteki\n"
-
-#: tools/gtk-rendernode-tool-compare.c:103
-#: tools/gtk-rendernode-tool-render.c:213
-#, c-format
-msgid "Failed to create renderer: %s\n"
-msgstr ""
-"Ustvarjanje izrisovalnika je spodletelo: %s\n"
-"\n"
-
-#: tools/gtk-rendernode-tool-compare.c:112
-#, c-format
-msgid "Failed to load %s: %s\n"
-msgstr "Datoteke %s ni mogoče naložiti: %s\n"
-
-#: tools/gtk-rendernode-tool-convert.c:92
-msgid "Recolor the node"
-msgstr "Prebarvaj vozlišče"
-
-#: tools/gtk-rendernode-tool-convert.c:94
-msgid "Success color"
-msgstr "Barva uspeha"
-
-#: tools/gtk-rendernode-tool-convert.c:95
-msgid "Warning color"
-msgstr "Opozorilna barva"
-
-#: tools/gtk-rendernode-tool-convert.c:96
-msgid "Error color"
-msgstr "Barva napake"
-
-#: tools/gtk-rendernode-tool-convert.c:107
-msgid "Convert from symbolic svg to node."
-msgstr "Pretvori iz simboličnega svg v vozlišče."
-
-#: tools/gtk-rendernode-tool-convert.c:177
-#, c-format
-msgid "No .svg file specified\n"
-msgstr "Ni določene datoeke .svg\n"
-
-#: tools/gtk-rendernode-tool-convert.c:183
-#, c-format
-msgid "Can only accept a single .svg file\n"
-msgstr "Sprejeti je mogoče le eno datoteko .svg\n"
-
-#: tools/gtk-rendernode-tool-extract.c:70
-#: tools/gtk-rendernode-tool-extract.c:148
-#, c-format
-msgid "Failed to write %s\n"
-msgstr "Zapisovanje %s ni uspelo\n"
-
-#: tools/gtk-rendernode-tool-extract.c:198
-msgid "Directory to use"
-msgstr "Mapa za uporabo"
-
-#: tools/gtk-rendernode-tool-extract.c:198
-msgid "DIRECTORY"
-msgstr "MAPA"
-
-#: tools/gtk-rendernode-tool-extract.c:199
-msgid "Be verbose"
-msgstr "Podrobni izpis"
-
-#: tools/gtk-rendernode-tool-extract.c:209
-msgid "Extract data urls from the render node."
-msgstr "Izvlecite URL-je podatkov iz vozlišča za izrisovanje."
-
-#: tools/gtk-rendernode-tool-extract.c:228 tools/gtk-rendernode-tool-info.c:198
-#, c-format
-msgid "Can only accept a single .node file\n"
-msgstr "Sprejeti je mogoče le eno datoteko .node\n"
-
-#: tools/gtk-rendernode-tool-info.c:123 tools/gtk-rendernode-tool-info.c:127
-#: tools/gtk-rendernode-tool-info.c:129
-msgid "Number of nodes:"
-msgstr "Število vozlišč:"
-
-#: tools/gtk-rendernode-tool-info.c:124 tools/gtk-rendernode-tool-info.c:134
-msgid "leaf nodes"
-msgstr "listna vozlišča"
-
-#: tools/gtk-rendernode-tool-info.c:129 tools/gtk-rendernode-tool-info.c:138
-msgid "unique:"
-msgstr "edinstveno:"
-
-#: tools/gtk-rendernode-tool-info.c:143
-msgid "Depth:"
-msgstr "Globina:"
-
-#: tools/gtk-rendernode-tool-info.c:146
-msgid "Bounds:"
-msgstr "Meje:"
-
-#: tools/gtk-rendernode-tool-info.c:147
-msgid "Origin:"
-msgstr "Izvor:"
-
-#: tools/gtk-rendernode-tool-info.c:151 tools/gtk-rendernode-tool-info.c:157
-msgid "Opaque part:"
-msgstr "Neprosojni del:"
-
-#: tools/gtk-rendernode-tool-info.c:179
-msgid "Provide information about the render node."
-msgstr "Navesti je traba podrobnosti o vozlišču za izrisovanje."
-
-#: tools/gtk-rendernode-tool-render.c:173
-#, c-format
-msgid ""
-"File %s exists.\n"
-"If you want to overwrite, specify the filename.\n"
-msgstr ""
-"Datoteka %s obstaja.\n"
-"Za prepis datoteke je treba navesti njeno ime.\n"
-
-#: tools/gtk-rendernode-tool-render.c:187
-#: tools/gtk-rendernode-tool-render.c:199
-#, c-format
-msgid "Failed to generate SVG: %s\n"
-msgstr "Ni mogoče ustvariti zapisa SVG: %s\n"
-
-#: tools/gtk-rendernode-tool-render.c:309
-msgid "Keep node position unchanged"
-msgstr "Položaj vozlišča naj ostane nespremenjen"
-
-#: tools/gtk-rendernode-tool-render.c:310
-msgid "Area to render"
-msgstr "Območje za izrisovanje"
-
-#: tools/gtk-rendernode-tool-render.c:310
-msgid "X,Y,W,H"
-msgstr "X,Y,Š,V"
-
-#: tools/gtk-rendernode-tool-render.c:326
-msgid "Render a .node file to an image."
-msgstr "Izriši datoteko .node v sliko."
-
-#: tools/gtk-rendernode-tool-render.c:345
-#, c-format
-msgid "Can only render a single .node file to a single output file\n"
-msgstr "V eno izhodno datoteko je mogoče izrisati le eno datoteko .node\n"
-
-#: tools/gtk-rendernode-tool-render.c:353
-#, c-format
-msgid "Invalid rectangle given for bounds\n"
-msgstr "Neveljaven pravokotnik za meje\n"
-
-#: tools/gtk-rendernode-tool-show.c:107 tools/gtk-rendernode-tool-show.c:167
-msgid "Put node into offload container"
-msgstr "Postavi vozlišče v vsebnik za razbremenitev"
-
-#: tools/gtk-rendernode-tool-show.c:108 tools/gtk-rendernode-tool-show.c:168
-msgid "Add a titlebar"
-msgstr "Dodaj vrstico naziva"
-
-#: tools/gtk-rendernode-tool-show.c:125 tools/gtk-rendernode-tool-show.c:176
-msgid "Show the render node."
-msgstr "Prikaži vozlišče za izrisovanje."
-
-#: tools/gtk-rendernode-tool-show.c:144
-#, c-format
-msgid "Can only preview a single .node file\n"
-msgstr "Predogledati je mogoče le eno datoteko .node\n"
+#: tools/gtk-rendernode-tool.c:123
+msgid "Filter a node file and print the result."
+msgstr "Filtriraj datoteko vozlišča in natisni rezultat."
 
 #. translators: invalid UTF8 in filename
 #: tools/gtk-tool-utils.c:47
@@ -8952,3 +8718,276 @@ msgstr ""
 "V »%s« ni datoteke kazala teme.\n"
 "Če res želite ustvariti predpomnilnik ikon, uporabite možnost --ignore-theme-"
 "index.\n"
+
+#: tools/filters/background-blur.c:52
+msgid "Show where background blur would take effect"
+msgstr "Pokaži, kje bi učinkovala zabrisanost ozadja"
+
+#: tools/filters/benchmark.c:111
+msgid "Add renderer to benchmark"
+msgstr "Dodaj izrisovalnik v preizkušanje"
+
+#: tools/filters/benchmark.c:111 tools/filters/compare.c:71
+#: tools/filters/render.c:278
+msgid "RENDERER"
+msgstr "IZRISOVALNIK"
+
+#: tools/filters/benchmark.c:112
+msgid "Number of runs with each renderer"
+msgstr "Število ponovitev z vsakim izrisovalnikom"
+
+#: tools/filters/benchmark.c:112
+msgid "RUNS"
+msgstr "PONOVITVE"
+
+#: tools/filters/benchmark.c:113
+msgid "Don’t download result/wait for GPU to finish"
+msgstr "Ne prenašaj rezultatov/čakaj na zaključek dela GPE"
+
+#: tools/filters/benchmark.c:122
+msgid "Benchmark rendering of a .node file."
+msgstr "Preizkusno izrisovanje datoteke .node."
+
+#: tools/filters/copypaste.c:44
+msgid "Replace copy/paste nodes with copies of nodes"
+msgstr "Zamenjaj vozlišča kopiraj/prilepi s kopijami vozlišč"
+
+#: tools/filters/compare.c:71 tools/filters/render.c:278
+msgid "Renderer to use"
+msgstr "Izrisovalnik za uporabo"
+
+#: tools/filters/compare.c:76
+msgid "FILE1 FILE2"
+msgstr "DATOTEKA1 DATOTEKA2"
+
+#: tools/filters/compare.c:87
+msgid "Compare rendering to .node or .png files."
+msgstr "Primerjaj z izrisovanjem v datoteke .node ali .png."
+
+#: tools/filters/compare.c:100
+msgid "Must specify a filename\n"
+msgstr "Določiti morate ime datoteke\n"
+
+#: tools/filters/compare.c:107 tools/filters/render.c:183
+#, c-format
+msgid "Failed to create renderer: %s\n"
+msgstr ""
+"Ustvarjanje izrisovalnika je spodletelo: %s\n"
+"\n"
+
+#: tools/filters/compare.c:115
+#, c-format
+msgid "Failed to load %s: %s\n"
+msgstr "Datoteke %s ni mogoče naložiti: %s\n"
+
+#: tools/filters/cut.c:86
+msgid "Cut out a part of the node"
+msgstr "Izreži del vozlišča"
+
+#: tools/filters/diff.c:53
+msgid "Show where two nodes differ"
+msgstr "Pokaži, kje se vozlišči razlikujeta"
+
+#: tools/filters/extract.c:77
+#, c-format
+msgid "Failed to write %s\n"
+msgstr "Zapisovanje %s ni uspelo\n"
+
+#: tools/filters/extract.c:153
+#, c-format
+msgid "Failed to write %s: %s\n"
+msgstr "Zapisovanje %s ni uspelo: %s\n"
+
+#: tools/filters/extract.c:206
+msgid "Directory to use"
+msgstr "Mapa za uporabo"
+
+#: tools/filters/extract.c:206
+msgid "DIRECTORY"
+msgstr "MAPA"
+
+#: tools/filters/extract.c:207
+msgid "Basename for extracted files"
+msgstr "Osnova imena za izvlečene datoteke"
+
+#: tools/filters/extract.c:207
+msgid "NAME"
+msgstr "IME"
+
+#: tools/filters/extract.c:215
+msgid "Extract textures and glyphs"
+msgstr "Izvleci teksture in reliefne brazde"
+
+#: tools/filters/info.c:124 tools/filters/info.c:128 tools/filters/info.c:130
+msgid "Number of nodes:"
+msgstr "Število vozlišč:"
+
+#: tools/filters/info.c:125 tools/filters/info.c:135
+msgid "leaf nodes"
+msgstr "listna vozlišča"
+
+#: tools/filters/info.c:130 tools/filters/info.c:139
+msgid "unique:"
+msgstr "edinstveno:"
+
+#: tools/filters/info.c:144
+msgid "Depth:"
+msgstr "Globina:"
+
+#: tools/filters/info.c:147
+msgid "Bounds:"
+msgstr "Meje:"
+
+#: tools/filters/info.c:148
+msgid "Origin:"
+msgstr "Izvor:"
+
+#: tools/filters/info.c:152 tools/filters/info.c:158
+msgid "Opaque part:"
+msgstr "Neprosojni del:"
+
+#: tools/filters/info.c:178
+msgid "Provide information about the render node."
+msgstr "Navesti je traba podrobnosti o vozlišču za izrisovanje."
+
+#: tools/filters/load-icon.c:99
+msgid "Recolor the node"
+msgstr "Prebarvaj vozlišče"
+
+#: tools/filters/load-icon.c:101
+msgid "Success color"
+msgstr "Barva uspeha"
+
+#: tools/filters/load-icon.c:102
+msgid "Warning color"
+msgstr "Opozorilna barva"
+
+#: tools/filters/load-icon.c:103
+msgid "Error color"
+msgstr "Barva napake"
+
+#: tools/filters/load-icon.c:104
+msgid "Accent color"
+msgstr "Barva poudarka"
+
+#: tools/filters/load-icon.c:105 tools/filters/load-icon.c:106
+msgid "Resize"
+msgstr "Spremeni velikost"
+
+#: tools/filters/load-icon.c:106 tools/filters/load-icon.c:107
+msgid "NUM"
+msgstr "ŠTE"
+
+#: tools/filters/load-icon.c:117
+msgid "Load icons from filenames"
+msgstr "Naloži ikone iz imen datotek"
+
+#: tools/filters/load-icon.c:198 tools/filters/render.c:304
+msgid "No filename specified\n"
+msgstr "Ni določene ime datoteke\n"
+
+#: tools/filters/match.c:262
+msgid "Failed to parse node pattern\n"
+msgstr "Razčlenjevanje vzorca vozlišč je spodletelo\n"
+
+#: tools/filters/match.c:287
+msgid "Count the matches instead"
+msgstr "Namesto tega preštej zadetke"
+
+#: tools/filters/match.c:288
+msgid "Keep existing nodes in stack"
+msgstr "Ohrani obstoječa vozlišča v skladu"
+
+#: tools/filters/match.c:289
+msgid "PATTERN"
+msgstr "VZOREC"
+
+#: tools/filters/match.c:298
+msgid "Match patterns in the render node."
+msgstr "Najdi ujemajoča vozlišča v vozlišču za izrisovanje."
+
+#: tools/filters/match.c:311
+msgid "Can only accept a pattern\n"
+msgstr "Lahko sprejme samo vzorec\n"
+
+#: tools/filters/merge.c:181
+msgid "Use float bounds, not integers"
+msgstr "Uporabi meje s plavajočo vejico, ne s celimi števili"
+
+#: tools/filters/merge.c:182
+msgid "Merge nodes using a flow layout"
+msgstr "Spoji vozlišča s postavitvijo poteka"
+
+#: tools/filters/merge.c:183
+msgid "Merge nodes horizontally"
+msgstr "Spoji vozlišča vodoravno"
+
+#: tools/filters/merge.c:184
+msgid "Keep nodes in stack"
+msgstr "Ohrani vozlišča na skladu"
+
+#: tools/filters/merge.c:185
+msgid "Merge nodes vertically"
+msgstr "Spoji vozlišča navpično"
+
+#: tools/filters/merge.c:194
+msgid "Merge the stack of nodes into one"
+msgstr "Spoji sklad vozlišč v enega"
+
+#: tools/filters/opaque.c:49
+msgid "Show the opaque part"
+msgstr "Pokaži neprosojni del"
+
+#: tools/filters/render.c:155 tools/filters/render.c:168
+#, c-format
+msgid "Failed to generate SVG: %s\n"
+msgstr "Ni mogoče ustvariti zapisa SVG: %s\n"
+
+#: tools/filters/render.c:279
+msgid "Keep node position unchanged"
+msgstr "Položaj vozlišča naj ostane nespremenjen"
+
+#: tools/filters/render.c:280
+msgid "Area to render"
+msgstr "Območje za izrisovanje"
+
+#: tools/filters/render.c:280
+msgid "X,Y,W,H"
+msgstr "X,Y,Š,V"
+
+#: tools/filters/render.c:291
+msgid "Render to an image."
+msgstr "Izriši v sliko."
+
+#: tools/filters/render.c:312
+msgid "Invalid rectangle given for bounds\n"
+msgstr "Neveljaven pravokotnik za meje\n"
+
+#: tools/filters/render.c:321
+#, c-format
+msgid "%u filenames given but only %zu nodes available\n"
+msgstr "Podanih %u imen datotek, vendar so na voljo le %zu vozlišča\n"
+
+#: tools/filters/show.c:109
+msgid "Put node into offload container"
+msgstr "Postavi vozlišče v vsebnik za razbremenitev"
+
+#: tools/filters/show.c:110
+msgid "Add a titlebar"
+msgstr "Dodaj vrstico naziva"
+
+#: tools/filters/show.c:118
+msgid "Show the render node."
+msgstr "Prikaži vozlišče za izrisovanje."
+
+#: tools/filters/simplify.c:215
+msgid "Simplify node tree"
+msgstr "Poenostavi drevo vozlišč"
+
+#: tools/filters/strip.c:58
+msgid "Strip debug nodes"
+msgstr "Odvzemi razhroščevalna vozlišča"
+
+#: tools/filters/texture.c:108
+msgid "Convert textures"
+msgstr "Pretvori teksture"

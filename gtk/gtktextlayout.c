@@ -973,21 +973,34 @@ void
 gtk_text_layout_validate (GtkTextLayout *layout,
                           int            max_pixels)
 {
+  gtk_text_layout_validate_with_deadline (layout, max_pixels, 0);
+}
+
+void
+gtk_text_layout_validate_with_deadline (GtkTextLayout *layout,
+                                        int            max_pixels,
+                                        gint64         deadline)
+{
   GtkTextBTree *btree;
   int y, old_height, new_height;
+  int remaining_budget = GTK_TEXT_VALIDATION_CHARS_PER_CHECK;
 
   g_return_if_fail (GTK_IS_TEXT_LAYOUT (layout));
 
   btree = _gtk_text_buffer_get_btree (layout->buffer);
   while (max_pixels > 0 &&
          _gtk_text_btree_validate (btree,
-                                   layout,  max_pixels,
+                                   layout, max_pixels, deadline,
+                                   deadline != 0 ? &remaining_budget : NULL,
                                    &y, &old_height, &new_height))
     {
       max_pixels -= new_height;
 
       update_layout_size (layout);
       gtk_text_layout_emit_changed (layout, y, old_height, new_height);
+
+      if (deadline != 0 && remaining_budget <= 0)
+        break;
     }
 }
 
@@ -995,7 +1008,8 @@ GtkTextLineData *
 gtk_text_layout_wrap (GtkTextLayout   *layout,
                       GtkTextLine     *line,
                       /* may be NULL */
-                      GtkTextLineData *line_data)
+                      GtkTextLineData *line_data,
+                      int             *remaining_budget)
 {
   GtkTextLineDisplay *display;
   PangoRectangle ink_rect, logical_rect;
@@ -1016,6 +1030,10 @@ gtk_text_layout_wrap (GtkTextLayout   *layout,
   pango_layout_get_pixel_extents (display->layout, &ink_rect, &logical_rect);
   line_data->top_ink = MAX (0, logical_rect.x - ink_rect.x);
   line_data->bottom_ink = MAX (0, logical_rect.x + logical_rect.width - ink_rect.x - ink_rect.width);
+
+  if (remaining_budget != NULL)
+    *remaining_budget -= MAX (64, pango_layout_get_character_count (display->layout));
+
   gtk_text_line_display_unref (display);
 
   return line_data;
@@ -1940,6 +1958,7 @@ add_preedit_attrs (GtkTextLayout     *layout,
       GSList *tmp_list;
       PangoLanguage *language;
       int start, end;
+      int fg_alpha = -1, bg_alpha = -1;
 
       pango_attr_iterator_range (iter, &start, &end);
 
@@ -2013,6 +2032,12 @@ add_preedit_attrs (GtkTextLayout     *layout,
             case PANGO_ATTR_RISE:
               appearance.rise = ((PangoAttrInt *)attr)->value;
               break;
+            case PANGO_ATTR_FOREGROUND_ALPHA:
+              fg_alpha = ((PangoAttrInt *)attr)->value;
+              break;
+            case PANGO_ATTR_BACKGROUND_ALPHA:
+              bg_alpha = ((PangoAttrInt *)attr)->value;
+              break;
 	    default:
 	      break;
 	    }
@@ -2022,6 +2047,14 @@ add_preedit_attrs (GtkTextLayout     *layout,
 	}
 
       g_slist_free (extra_attrs);
+
+      /* The alpha attributes may come before or after their color one:
+       * apply them once the color is known.
+       */
+      if (fg_alpha >= 0 && appearance.fg_rgba)
+        appearance.fg_rgba->alpha = fg_alpha / 65535.;
+      if (bg_alpha >= 0 && appearance.bg_rgba)
+        appearance.bg_rgba->alpha = bg_alpha / 65535.;
 
       insert_attr = pango_attr_font_desc_new (font_desc);
       insert_attr->start_index = start + offset;
@@ -2922,7 +2955,8 @@ gtk_text_layout_get_line_yrange (GtkTextLayout     *layout,
 void
 gtk_text_layout_get_iter_location (GtkTextLayout     *layout,
                                    const GtkTextIter *iter,
-                                   GdkRectangle      *rect)
+                                   GdkRectangle      *rect,
+                                   gboolean           include_caret)
 {
   PangoRectangle pango_rect;
   GtkTextLine *line;
@@ -2952,6 +2986,19 @@ gtk_text_layout_get_iter_location (GtkTextLayout     *layout,
   rect->y += PANGO_PIXELS (pango_rect.y) + display->top_margin;
   rect->width = PANGO_PIXELS (pango_rect.width);
   rect->height = PANGO_PIXELS (pango_rect.height);
+
+  if (include_caret)
+    {
+      PangoRectangle caret;
+      int left, right;
+
+      /* Round outward for sloped caret */
+      pango_layout_get_caret_pos (display->layout, byte_index, &caret, NULL);
+      left = PANGO_PIXELS_FLOOR (x_offset + MIN (caret.x, caret.x + caret.width));
+      right = PANGO_PIXELS_CEIL (x_offset + MAX (caret.x, caret.x + caret.width));
+      rect->width = MAX (rect->x + rect->width, right) - MIN (rect->x, left);
+      rect->x = MIN (rect->x, left);
+    }
 
   gtk_text_line_display_unref (display);
 }
@@ -3121,7 +3168,7 @@ gtk_text_layout_clamp_iter_to_vrange (GtkTextLayout *layout,
 {
   GdkRectangle iter_rect;
 
-  gtk_text_layout_get_iter_location (layout, iter, &iter_rect);
+  gtk_text_layout_get_iter_location (layout, iter, &iter_rect, FALSE);
 
   /* If the iter is at least partially above the range, put the iter
    * at the first fully visible line after the range.
@@ -3765,6 +3812,8 @@ gtk_text_layout_after_buffer_delete_range (GtkTextBuffer *textbuffer,
 static void
 render_para (GskPangoRenderer   *crenderer,
              GtkTextLineDisplay *line_display,
+             float               clip_y0,
+             float               clip_y1,
              int                 selection_start_index,
              int                 selection_end_index,
              const GdkColor     *selection_color,
@@ -3786,10 +3835,11 @@ render_para (GskPangoRenderer   *crenderer,
       int selection_y, selection_height;
       int first_y, last_y;
       PangoRectangle line_rect;
+      PangoRectangle ink_rect;
       int baseline;
       gboolean at_last_line;
 
-      pango_layout_iter_get_line_extents (iter, NULL, &line_rect);
+      pango_layout_iter_get_line_extents (iter, &ink_rect, &line_rect);
       baseline = pango_layout_iter_get_baseline (iter);
       pango_layout_iter_get_line_yrange (iter, &first_y, &last_y);
 
@@ -3815,6 +3865,18 @@ render_para (GskPangoRenderer   *crenderer,
       at_last_line = pango_layout_iter_at_last_line (iter);
       if (at_last_line)
         selection_height += line_display->bottom_margin;
+
+      /* A paragraph can wrap into thousands of display lines. Skip lines
+       * outside the clip, allowing for ink that extends past the line box.
+       */
+      if (MAX (selection_y + selection_height,
+               PANGO_PIXELS_CEIL (ink_rect.y + ink_rect.height) + line_display->top_margin) < clip_y0 ||
+          MIN (selection_y,
+               PANGO_PIXELS_FLOOR (ink_rect.y) + line_display->top_margin) > clip_y1)
+        {
+          byte_offset += pango_layout_line_get_length (line);
+          continue;
+        }
 
       /* Don't draw the text underneath if the whole line is selected. We can
        * only do it if the selection is opaque.
@@ -4010,6 +4072,8 @@ gtk_text_layout_snapshot (GtkTextLayout         *layout,
   GtkTextLayoutPrivate *priv;
   GskPangoRenderer *crenderer;
   int offset_y;
+  float clip_y0;
+  float clip_y1;
   GtkTextIter selection_start, selection_end;
   int selection_start_line;
   int selection_end_line;
@@ -4047,6 +4111,8 @@ gtk_text_layout_snapshot (GtkTextLayout         *layout,
   style = gtk_css_node_get_style (node);
 
   gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (0, offset_y));
+  clip_y0 = clip->origin.y - offset_y;
+  clip_y1 = clip_y0 + clip->size.height;
   offset_y = 0;
 
   cursor_snapshot = NULL;
@@ -4141,7 +4207,13 @@ gtk_text_layout_snapshot (GtkTextLayout         *layout,
 
           if (line_display->node != NULL)
             {
-              if (line_display->has_block_cursor && gtk_widget_has_focus (widget))
+              if (line_display->node_y0 > MAX (0, clip_y0 - offset_y) ||
+                  line_display->node_y1 < MIN (line_display->height, clip_y1 - offset_y))
+                g_clear_pointer (&line_display->node, gsk_render_node_unref);
+
+              if (line_display->has_block_cursor &&
+                  (line_display->node_cursor_alpha != cursor_alpha ||
+                   line_display->node_has_focus != gtk_widget_has_focus (widget)))
                 g_clear_pointer (&line_display->node, gsk_render_node_unref);
 
               if (selection_style_changed &&
@@ -4156,13 +4228,22 @@ gtk_text_layout_snapshot (GtkTextLayout         *layout,
                selection_start_index != -1 || selection_end_index != -1 ||
                line_display->has_block_cursor))
             {
+              /* Keep an extra viewport on either side so nearby scrolls
+               * can reuse the node without keeping the whole paragraph.
+               */
+              line_display->node_y0 = MAX (0, clip_y0 - offset_y - clip->size.height);
+              line_display->node_y1 = MIN (line_display->height, clip_y1 - offset_y + clip->size.height);
+
               gtk_snapshot_push_collect (snapshot);
               render_para (crenderer, line_display,
+                           line_display->node_y0, line_display->node_y1,
                            selection_start_index, selection_end_index,
                            &selection_color,
                            draw_selection_text,
                            cursor_alpha);
               line_display->node = gtk_snapshot_pop_collect (snapshot);
+              line_display->node_cursor_alpha = cursor_alpha;
+              line_display->node_has_focus = gtk_widget_has_focus (widget);
             }
 
           if (line_display->node != NULL)

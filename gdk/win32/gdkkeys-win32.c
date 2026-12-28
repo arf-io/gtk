@@ -162,7 +162,7 @@ modbits_to_level (GdkWin32Keymap           *keymap,
   return keymap->gdkwin32_keymap_impl->modbits_to_level (info, modbits);
 }
 
-static WCHAR
+static gunichar
 vk_to_char_fuzzy (GdkWin32Keymap           *keymap,
                   GdkWin32KeymapLayoutInfo *info,
                   BYTE                      mod_bits,
@@ -179,10 +179,16 @@ vk_to_char_fuzzy (GdkWin32Keymap           *keymap,
  * Return the keyboard layout according to the user's keyboard layout
  * substitution preferences.
  *
+ * HKCU\Keyboard Layout\Substitutes maps a "standard" KLID to the user's
+ * preferred alternative (classic example: 00000409 (US) -> 00010409 (US
+ * Dvorak)) and is consulted by the system when it loads a keyboard layout.
+ * https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-2000-server/cc978688(v=technet.10)
+ * https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-2000-server/cc938294(v=technet.10)
+ *
  * The result is heap-allocated and should be freed with g_free().
  */
 static char*
-get_keyboard_layout_substituted_name (const char *layout_name)
+get_keyboard_layout_substituted_name (const char *klid)
 {
   HKEY     hkey     = 0;
   DWORD    var_type = REG_SZ;
@@ -203,11 +209,11 @@ get_keyboard_layout_substituted_name (const char *layout_name)
       goto fail1;
     }
 
-  status = RegQueryValueExA (hkey, layout_name, 0, &var_type, 0, &buf_len);
+  status = RegQueryValueExA (hkey, klid, 0, &var_type, 0, &buf_len);
   if (status != ERROR_SUCCESS)
     {
       g_debug("Could not query registry key '%s\\%s'. Error code: %d",
-              substitute_path, layout_name, (int)status);
+              substitute_path, klid, (int)status);
       goto fail2;
     }
 
@@ -215,13 +221,13 @@ get_keyboard_layout_substituted_name (const char *layout_name)
   result = (char*) g_malloc (buf_len);
 
   /* Retrieve substitute name */
-  status = RegQueryValueExA (hkey, layout_name, 0, &var_type,
+  status = RegQueryValueExA (hkey, klid, 0, &var_type,
                              (LPBYTE) result, &buf_len);
   if (status != ERROR_SUCCESS)
     {
       g_warning("Could not obtain registry value at key '%s\\%s'. "
                 "Error code: %d",
-                substitute_path, layout_name, (int)status);
+                substitute_path, klid, (int)status);
       goto fail3;
     }
 
@@ -236,8 +242,14 @@ fail1:
   return NULL;
 }
 
+static const char kbd_layouts_registry_path[] =
+  "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts";
+
+static const char user_profile_registry_path[] =
+  "Control Panel\\International\\User Profile";
+
 static char*
-_get_keyboard_layout_file (const char *layout_name)
+_get_keyboard_layout_file (const char *klid)
 {
   HKEY     hkey              = 0;
   DWORD    var_type          = REG_SZ;
@@ -247,12 +259,10 @@ _get_keyboard_layout_file (const char *layout_name)
   int      buf_len           = 0;
   LSTATUS  status;
 
-  static const char prefix[] = "SYSTEM\\CurrentControlSet\\Control\\"
-                               "Keyboard Layouts\\";
-  char kbdKeyPath[sizeof (prefix) + KL_NAMELENGTH];
+  char kbdKeyPath[sizeof (kbd_layouts_registry_path) + 1 + KL_NAMELENGTH];
 
-  g_snprintf (kbdKeyPath, sizeof (prefix) + KL_NAMELENGTH, "%s%s",
-              prefix, layout_name);
+  g_snprintf (kbdKeyPath, sizeof (kbdKeyPath), "%s\\%s",
+              kbd_layouts_registry_path, klid);
 
   status = RegOpenKeyExA (HKEY_LOCAL_MACHINE, (LPCSTR) kbdKeyPath, 0,
                           KEY_QUERY_VALUE, &hkey);
@@ -318,18 +328,307 @@ fail_close_key:
  * The result is heap-allocated and should be freed with g_free().
  */
 static char*
-get_keyboard_layout_file (const char *layout_name)
+get_keyboard_layout_file (const char *klid)
 {
-  char *result = _get_keyboard_layout_file (layout_name);
+  char *result = _get_keyboard_layout_file (klid);
 
   /* If we could not retrieve a path, it may be that we need to perform layout
    * substitution
    */
   if (result == NULL)
     {
-      char *substituted = get_keyboard_layout_substituted_name (layout_name);
+      char *substituted = get_keyboard_layout_substituted_name (klid);
       result = _get_keyboard_layout_file (substituted);
       g_free (substituted);
+    }
+
+  return result;
+}
+
+/* Decodes the KLID from an HKL without changing the active layout and
+ * triggering WM_INPUTLANGCHANGE notifications.
+ *
+ * Uses the high-word layout_id; matching by language ID alone is ambiguous.
+ *
+ * klid_out must hold at least KL_NAMELENGTH characters.
+ */
+static void
+get_klid (HKL   hkl,
+          char *klid_out)
+{
+  DWORD    value  = (DWORD) (gintptr) hkl;
+  WORD     device = HIWORD (value);
+  WORD     langid = LOWORD (value);
+  gboolean found  = FALSE;
+
+  if ((device & 0xF000) == 0xF000)
+    {
+      DWORD layout_id = device & 0x0FFF;
+      HKEY  hkey = 0;
+
+      if (RegOpenKeyExA (HKEY_LOCAL_MACHINE, kbd_layouts_registry_path, 0,
+                         KEY_READ, &hkey) == ERROR_SUCCESS)
+        {
+          DWORD index;
+
+          for (index = 0; !found; index++)
+            {
+              char          subkey_name[MAX_PATH];
+              DWORD         subkey_name_len = sizeof (subkey_name);
+              char          reg_layout_id[16];
+              DWORD         reg_layout_id_bytes = sizeof (reg_layout_id);
+              char         *end = NULL;
+              unsigned long reg_id;
+              LSTATUS       status;
+
+              status = RegEnumKeyExA (hkey, index, subkey_name, &subkey_name_len,
+                                      NULL, NULL, NULL, NULL);
+              if (status == ERROR_NO_MORE_ITEMS)
+                break;
+              if (status != ERROR_SUCCESS)
+                continue;
+
+              if (RegGetValueA (hkey, subkey_name, "Layout Id", RRF_RT_REG_SZ, NULL,
+                                reg_layout_id, &reg_layout_id_bytes) != ERROR_SUCCESS)
+                continue;
+
+              reg_layout_id[sizeof (reg_layout_id) - 1] = '\0';
+              reg_id = strtoul (reg_layout_id, &end, 16);
+
+              if (end != reg_layout_id && reg_id == layout_id)
+                {
+                  char *p;
+
+                  g_strlcpy (klid_out, subkey_name, KL_NAMELENGTH);
+
+                  for (p = klid_out; *p != '\0'; p++)
+                    *p = g_ascii_toupper (*p);
+
+                  found = TRUE;
+                }
+            }
+
+          RegCloseKey (hkey);
+        }
+    }
+
+  if (!found)
+    g_snprintf (klid_out, KL_NAMELENGTH, "%08X", (unsigned) (device ? device : langid));
+}
+
+/* Reads the layout's display name from HKLM\...\Keyboard Layouts\<KLID>,
+ * preferring the MUI "Layout Display Name" over "Layout Text".
+ * https://learn.microsoft.com/windows/win32/intl/locating-redirected-strings#load-a-language-neutral-registry-value
+ */
+static char *
+get_layout_name_for_klid (const char *klid)
+{
+  char    kbd_key_path[sizeof (kbd_layouts_registry_path) + 1 + KL_NAMELENGTH];
+  HKEY    hkey = 0;
+  DWORD   data_bytes = 0;
+  LSTATUS status;
+  char   *result = NULL;
+
+  g_snprintf (kbd_key_path, sizeof (kbd_key_path), "%s\\%s",
+              kbd_layouts_registry_path, klid);
+
+  status = RegOpenKeyExA (HKEY_LOCAL_MACHINE, kbd_key_path, 0,
+                          KEY_QUERY_VALUE, &hkey);
+  if (status != ERROR_SUCCESS)
+    return NULL;
+
+  if (RegLoadMUIStringW (hkey, L"Layout Display Name", NULL, 0,
+                         &data_bytes, 0, NULL) == ERROR_MORE_DATA &&
+      data_bytes > 0)
+    {
+      WCHAR *name = g_malloc (data_bytes);
+
+      if (RegLoadMUIStringW (hkey, L"Layout Display Name", name, data_bytes,
+                             &data_bytes, 0, NULL) == ERROR_SUCCESS)
+        result = g_utf16_to_utf8 (name, -1, NULL, NULL, NULL);
+
+      g_free (name);
+    }
+
+  if (result == NULL &&
+      RegGetValueW (hkey, NULL, L"Layout Text", RRF_RT_REG_SZ, NULL,
+                    NULL, &data_bytes) == ERROR_SUCCESS &&
+      data_bytes > 0)
+    {
+      WCHAR *text = g_malloc (data_bytes);
+
+      if (RegGetValueW (hkey, NULL, L"Layout Text", RRF_RT_REG_SZ, NULL,
+                        text, &data_bytes) == ERROR_SUCCESS)
+        result = g_utf16_to_utf8 (text, -1, NULL, NULL, NULL);
+
+      g_free (text);
+    }
+
+  RegCloseKey (hkey);
+
+  return result;
+}
+
+static char *
+get_layout_name (GdkWin32Display *display,
+                 HKL               hkl,
+                 const char       *klid)
+{
+  char *result = gdk_win32_display_get_tsf_profile_name (display, hkl);
+
+  if (result == NULL)
+    result = get_layout_name_for_klid (klid);
+
+  if (result == NULL)
+    {
+      char *substituted = get_keyboard_layout_substituted_name (klid);
+
+      if (substituted != NULL)
+        {
+          result = get_layout_name_for_klid (substituted);
+          g_free (substituted);
+        }
+    }
+
+  return result;
+}
+
+/* LCIDToLocaleName() off the HKL's raw langid only derives the classic
+ * "specific" locale tied to that LCID constant (e.g. "ru-RU" instead of
+ * "ru", or "nqo-GN" instead of "nqo" for a transient keyboard), which can
+ * disagree with the tag Windows actually assigned. Every installed tag
+ * has a subkey under user_profile_registry_path carrying a value named
+ * after its profile tip; matching on that is exact instead.
+ */
+static char *
+get_language_tag (HKL         hkl,
+                  const char  *tip)
+{
+  HKEY  key;
+  char *result = NULL;
+
+  if (RegOpenKeyExA (HKEY_CURRENT_USER, user_profile_registry_path, 0,
+                      KEY_READ, &key) == ERROR_SUCCESS)
+    {
+      DWORD size = 0;
+
+      if (RegGetValueA (key, NULL, "Languages", RRF_RT_REG_MULTI_SZ,
+                         NULL, NULL, &size) == ERROR_SUCCESS && size > 0)
+        {
+          char *languages = g_malloc (size);
+
+          if (RegGetValueA (key, NULL, "Languages", RRF_RT_REG_MULTI_SZ,
+                             NULL, languages, &size) == ERROR_SUCCESS)
+            {
+              char *tag;
+
+              for (tag = languages; result == NULL && *tag != '\0'; tag += strlen (tag) + 1)
+                if (RegGetValueA (key, tag, tip, RRF_RT_ANY,
+                                   NULL, NULL, NULL) == ERROR_SUCCESS)
+                  result = g_strdup (tag);
+            }
+
+          g_free (languages);
+        }
+
+      RegCloseKey (key);
+    }
+
+  if (result == NULL)
+    {
+      /* No installed language carries this tip (shouldn't normally
+       * happen for a layout Windows actually loaded) -- fall back to
+       * the LCID-derived guess. */
+      LANGID  langid = LOWORD ((DWORD) (gintptr) hkl);
+      wchar_t locale_name_w[LOCALE_NAME_MAX_LENGTH];
+
+      if (LCIDToLocaleName (MAKELCID (langid, SORT_DEFAULT), locale_name_w,
+                             LOCALE_NAME_MAX_LENGTH, 0) > 0)
+        result = g_utf16_to_utf8 ((gunichar2 *) locale_name_w, -1, NULL, NULL, NULL);
+    }
+
+  return result;
+}
+
+/* GetLocaleInfoW(LOCALE_SLOCALIZEDDISPLAYNAME) off the HKL's raw langid
+ * names the *locale*, not the installed language (e.g. "Russian (Russia)"
+ * instead of "Russian"), and can't resolve a transient-keyboard langid at
+ * all ("Unknown Locale"). Prefer the tag's own cached MUI name instead
+ * (user_profile_registry_path\<tag>\CachedLanguageName) -- a bare
+ * "@dllname,-id" reference with no path, so RegLoadMUIStringW needs an
+ * explicit base directory to find the DLL; confirmed empirically it fails
+ * with ERROR_FILE_NOT_FOUND without one.
+ */
+static char *
+get_language_name (HKL         hkl,
+                   const char  *tag)
+{
+  char *result = NULL;
+
+  if (tag != NULL)
+    {
+      char  key_path[sizeof (user_profile_registry_path) + 1 + LOCALE_NAME_MAX_LENGTH];
+      HKEY  hkey = 0;
+      DWORD data_bytes = 0;
+      WCHAR system_dir[MAX_PATH];
+
+      g_snprintf (key_path, sizeof (key_path), "%s\\%s",
+                  user_profile_registry_path, tag);
+
+      if (GetSystemDirectoryW (system_dir, G_N_ELEMENTS (system_dir)) == 0)
+        system_dir[0] = L'\0';
+
+      if (RegOpenKeyExA (HKEY_CURRENT_USER, key_path, 0,
+                         KEY_QUERY_VALUE, &hkey) == ERROR_SUCCESS)
+        {
+          if (RegLoadMUIStringW (hkey, L"CachedLanguageName", NULL, 0,
+                                 &data_bytes, 0, system_dir) == ERROR_MORE_DATA &&
+              data_bytes > 0)
+            {
+              WCHAR *name = g_malloc (data_bytes);
+
+              if (RegLoadMUIStringW (hkey, L"CachedLanguageName", name, data_bytes,
+                                     &data_bytes, 0, system_dir) == ERROR_SUCCESS)
+                result = g_utf16_to_utf8 (name, -1, NULL, NULL, NULL);
+
+              g_free (name);
+            }
+
+          RegCloseKey (hkey);
+        }
+    }
+
+  if (result == NULL)
+    {
+      /* No tag, or no usable CachedLanguageName -- fall back to the
+       * locale name for the HKL's raw langid. */
+      LCID     lcid = LOWORD ((DWORD) (gintptr) hkl);
+      wchar_t *locale_name_w;
+      int      locale_size = GetLocaleInfoW (lcid, LOCALE_SLOCALIZEDDISPLAYNAME, NULL, 0);
+
+      locale_name_w = g_new0 (wchar_t, locale_size);
+
+      if (GetLocaleInfoW (lcid, LOCALE_SLOCALIZEDDISPLAYNAME, locale_name_w, locale_size))
+        result = g_utf16_to_utf8 (locale_name_w, -1, NULL, NULL, NULL);
+
+      g_free (locale_name_w);
+    }
+
+  return result;
+}
+
+static char *
+get_profile_id (GdkWin32Display *display,
+                HKL               hkl,
+                const char       *klid)
+{
+  char *result = gdk_win32_display_get_tsf_profile_id (display, hkl);
+
+  if (result == NULL)
+    {
+      LANGID langid = LOWORD ((DWORD) (gintptr) hkl);
+
+      result = g_strdup_printf ("%04X:%s", langid, klid);
     }
 
   return result;
@@ -341,6 +640,11 @@ clear_keyboard_layout_info (gpointer data)
   GdkWin32KeymapLayoutInfo *layout_info = (GdkWin32KeymapLayoutInfo*) data;
 
   g_free (layout_info->file);
+
+  g_free (layout_info->language_tag);
+  g_free (layout_info->language_name);
+  g_free (layout_info->layout_name);
+  g_free (layout_info->profile_id);
 
   if (layout_info->key_entries != NULL)
     g_array_unref (layout_info->key_entries);
@@ -435,7 +739,9 @@ clear_keyboard_layout_info (gpointer data)
   map (GDK_KEY_asciicircum,          /* 0x05e */ GDK_KEY_dead_circumflex)     \
   map (GDK_KEY_grave,                /* 0x060 */ GDK_KEY_dead_grave)          \
   map (GDK_KEY_asciitilde,           /* 0x07e */ GDK_KEY_dead_tilde)          \
+  map (GDK_KEY_currency,             /* 0x0a4 */ GDK_KEY_dead_currency)       \
   map (GDK_KEY_diaeresis,            /* 0x0a8 */ GDK_KEY_dead_diaeresis)      \
+  map (GDK_KEY_macron,               /* 0x0af */ GDK_KEY_dead_macron)         \
   map (GDK_KEY_degree,               /* 0x0b0 */ GDK_KEY_dead_abovering)      \
   map (GDK_KEY_acute,                /* 0x0b4 */ GDK_KEY_dead_acute)          \
   map (GDK_KEY_periodcentered,       /* 0x0b7 */ GDK_KEY_dead_abovedot)       \
@@ -445,7 +751,13 @@ clear_keyboard_layout_info (gpointer data)
   map (GDK_KEY_caron,                /* 0x1b7 */ GDK_KEY_dead_caron)          \
   map (GDK_KEY_doubleacute,          /* 0x1bd */ GDK_KEY_dead_doubleacute)    \
   map (GDK_KEY_abovedot,             /* 0x1ff */ GDK_KEY_dead_abovedot)       \
-  map (0x1000384,              /* Greek tonos */ GDK_KEY_dead_acute)          \
+  map (0x10002c6, /* U+02C6 modifier circumflex */ GDK_KEY_dead_circumflex)   \
+  map (0x10002cd, /* U+02CD modifier low macron */ GDK_KEY_dead_belowmacron)  \
+  map (0x10002da, /* U+02DA ring above */          GDK_KEY_dead_abovering)    \
+  map (0x10002dc, /* U+02DC small tilde */         GDK_KEY_dead_tilde)        \
+  map (0x1000384, /* U+0384 Greek tonos */         GDK_KEY_dead_acute)        \
+  map (0x1001fbf, /* U+1FBF Greek psili */         GDK_KEY_dead_psili)        \
+  map (0x1001ffe, /* U+1FFE Greek dasia */         GDK_KEY_dead_dasia)        \
   map (GDK_KEY_Greek_accentdieresis, /* 0x7ae */ GDK_KEY_Greek_accentdieresis)
 
 
@@ -473,6 +785,10 @@ vk_and_mod_bits_to_gdk_keysym (GdkWin32Keymap     *keymap,
       return (mod_bits & KBDSHIFT) ? GDK_KEY_ISO_Left_Tab : GDK_KEY_Tab;
     }
 
+  /* The right Alt key of a layout with an AltGr key is not an Alt key */
+  if (vk == VK_RMENU && (info->locale_flags & KLLF_ALTGR))
+    return GDK_KEY_ISO_Level3_Shift;
+
   /* Handle other special keys */
   switch (vk)
     {
@@ -493,7 +809,8 @@ vk_and_mod_bits_to_gdk_keysym (GdkWin32Keymap     *keymap,
   c = vk_to_char_fuzzy (keymap, info, mod_bits, lock_bits,
                         consumed_mod_bits, &is_dead, vk);
 
-  if (c == WCH_NONE)
+  /* A ligature of several code points has no keyval, but it did use the level */
+  if (c == WCH_NONE || c == WCH_LGTR)
     return GDK_KEY_VoidSymbol;
 
   sym = gdk_unicode_to_keyval (c);
@@ -544,6 +861,11 @@ gdk_keysym_to_key_entry_index (GdkWin32KeymapLayoutInfo *info,
 
   /* Try converting to Unicode and back */
   c = gdk_keyval_to_unicode (sym);
+
+  /* Keyvals without a Unicode value would otherwise match the layout's
+   * NUL entry (Ctrl+Shift+2 and the like). */
+  if (c == 0)
+    return -1;
 
   index = -1;
   if (g_hash_table_lookup_extended (info->reverse_lookup_table,
@@ -625,10 +947,9 @@ update_keymap (GdkWin32Keymap *keymap)
 
           /* Load new data */
           info->handle = hkl;
-          ActivateKeyboardLayout (hkl, 0);
-          GetKeyboardLayoutNameA (info->name);
+          get_klid (hkl, info->klid);
 
-          info->file = get_keyboard_layout_file (info->name);
+          info->file = get_keyboard_layout_file (info->klid);
 
           if (info->file != NULL && load_layout_dll (keymap, info->file, info))
             {
@@ -642,8 +963,13 @@ update_keymap (GdkWin32Keymap *keymap)
           else
             {
               g_warning("Failed to load keyboard layout DLL for layout %s: %s",
-                        info->name, info->file);
+                        info->klid, info->file);
             }
+
+          info->layout_name = get_layout_name (display, hkl, info->klid);
+          info->profile_id = get_profile_id (display, hkl, info->klid);
+          info->language_tag = get_language_tag (hkl, info->profile_id);
+          info->language_name = get_language_name (hkl, info->language_tag);
         }
 
       if (info->handle == current_layout)
@@ -655,12 +981,25 @@ update_keymap (GdkWin32Keymap *keymap)
       GdkSeat *seat;
       GdkDevice *device;
 
-      ActivateKeyboardLayout (current_layout, 0);
-
       seat = gdk_display_get_default_seat (GDK_DISPLAY (display));
       device = gdk_seat_get_keyboard (seat);
       g_object_notify (G_OBJECT (device), "active-layout-index");
       g_object_notify (G_OBJECT (device), "layout-names");
+
+      if (GDK_DEBUG_CHECK (INPUT))
+        for (i = 0; i < keymap->layout_infos->len; ++i)
+          {
+            GdkWin32KeymapLayoutInfo *info = &g_array_index (keymap->layout_infos,
+                                                              GdkWin32KeymapLayoutInfo, i);
+
+            GDK_DEBUG (INPUT,
+                       "keyboard layout[%d]%s hkl=%p klid=%s name=\"%s\" tag=%s language_name=\"%s\" tip=%s",
+                       i, i == keymap->active_layout ? " *" : "", (void *) info->handle, info->klid,
+                       info->layout_name ? info->layout_name : "",
+                       info->language_tag ? info->language_tag : "",
+                       info->language_name ? info->language_name : "",
+                       info->profile_id   ? info->profile_id   : "");
+          }
     }
 
   keymap->current_serial = gdk_win32_display_get_keymap_serial (display);
@@ -1079,7 +1418,7 @@ gdk_win32_keymap_translate_keyboard_state (GdkKeymap       *gdk_keymap,
   if (tmp_keyval == GDK_KEY_VoidSymbol && layout_info->tables == NULL)
     g_warning("Failed to translate keypress (keycode: %u) for group %d (%s) because "
               "we could not load the layout.",
-              hardware_keycode, group, layout_info->name);
+              hardware_keycode, group, layout_info->klid);
 
   return tmp_keyval != GDK_KEY_VoidSymbol;
 }
@@ -1101,28 +1440,15 @@ gdk_win32_keymap_get_layout_names (GdkKeymap *gdk_keymap)
 
       for (i = 0; i < keymap->layout_infos->len; ++i)
         {
-          LCID lcid;
-          char *endptr;
           GdkWin32KeymapLayoutInfo *info;
+          const char *name;
 
           info = &g_array_index (keymap->layout_infos, GdkWin32KeymapLayoutInfo, i);
-          lcid = strtoul (info->name, &endptr, 16);
 
-          if (info->name != endptr)
-            {
-              wchar_t *locale_name_w;
-              int locale_size = GetLocaleInfoW (lcid, LOCALE_SLOCALIZEDDISPLAYNAME, NULL, 0);
+          name = info->layout_name ? info->layout_name : info->language_name;
 
-              locale_name_w = g_new0 (wchar_t, locale_size);
-
-              if (GetLocaleInfoW (lcid, LOCALE_SLOCALIZEDDISPLAYNAME, locale_name_w, locale_size))
-                {
-                  gchar *locale_name = g_utf16_to_utf8 (locale_name_w, -1, NULL, NULL, NULL);
-                  g_strv_builder_add (names_builder, locale_name);
-                }
-
-              g_free (locale_name_w);
-            }
+          if (name != NULL)
+            g_strv_builder_add (names_builder, name);
         }
 
       layout_names = g_strv_builder_end (names_builder);

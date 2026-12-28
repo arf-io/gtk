@@ -22,6 +22,8 @@
 #include <gdk/gdkcolorstate.h>
 #include <gdk/gdkrgba.h>
 
+#include <graphene.h>
+
 G_BEGIN_DECLS
 
 typedef struct _GdkColor GdkColor;
@@ -70,6 +72,14 @@ G_STATIC_ASSERT (G_STRUCT_OFFSET (GdkColor, a) == G_STRUCT_OFFSET (GdkColor, val
   .values = { (r), (g), (b), (a) } \
 }
 
+#define GDK_COLOR_INIT_COPY(color) (GdkColor) { \
+  .color_state = gdk_color_state_ref ((color)->color_state), \
+  .red = (color)->red, \
+  .green = (color)->green, \
+  .blue = (color)->blue, \
+  .alpha = (color)->alpha, \
+}
+
 void              gdk_color_init                (GdkColor               *self,
                                                  GdkColorState          *color_state,
                                                  const float             values[4]);
@@ -93,6 +103,8 @@ void              gdk_color_to_float            (const GdkColor         *self,
                                                  GdkColorState          *target,
                                                  float                   values[4]);
 
+float             gdk_color_get_luminance       (const GdkColor         *self);
+
 void              gdk_color_from_rgba           (GdkColor               *self,
                                                  GdkColorState          *color_state,
                                                  const GdkRGBA          *rgba);
@@ -101,6 +113,12 @@ void              gdk_color_print               (const GdkColor         *self,
                                                  GString                *string);
 
 char *            gdk_color_to_string           (const GdkColor         *self);
+
+void              gdk_color_apply_color_matrix  (GdkColor                *self,
+                                                 GdkColorState           *color_state,
+                                                 const graphene_matrix_t *color_matrix,
+                                                 const graphene_vec4_t   *color_offset,
+                                                 const GdkColor          *other);
 
 #include "gdkcolorimpl.h"
 

@@ -35,6 +35,7 @@ tests = [
   { 'name': 'calendar' },
   { 'name': 'cellarea' },
   { 'name': 'check-icon-names' },
+  { 'name': 'columnview' },
   { 'name': 'cssprovider' },
   { 'name': 'defaultvalue' },
   { 'name': 'entry' },
@@ -115,6 +116,7 @@ endif
 
 # Tests that test private apis and therefore are linked against libgtk-4.a
 internal_tests = [
+  { 'name': 'crossing' },
   {
     'name': 'composetable',
     'libs': [
@@ -141,6 +143,8 @@ internal_tests = [
     ],
   },
   { 'name': 'bitmask' },
+  { 'name': 'action-values' },
+  { 'name': 'action-tree' },
 ]
 
 is_debug = get_option('buildtype').startswith('debug')
@@ -226,6 +230,26 @@ foreach t : internal_tests
     suite: ['gtk'] + test_extra_suites,
   )
 endforeach
+
+emoji_database = executable('emoji-database',
+  sources: 'emoji-database.c',
+  c_args: test_cargs + ['-DGTK_COMPILATION'],
+  dependencies: libgtk_private_dep,
+)
+
+test('emoji-database', emoji_database, env: test_env, suite: ['gtk'])
+
+action_performance = executable('action-performance',
+  sources: 'action-performance.c',
+  c_args: test_cargs + ['-DGTK_COMPILATION'],
+  dependencies: libgtk_private_dep,
+)
+
+benchmark('action-performance', action_performance,
+  env: test_env,
+  suite: ['gtk', 'performance'],
+  timeout: 300,
+)
 
 # FIXME: if objc autotestkeywords_CPPFLAGS += -DHAVE_OBJC=1 -x objective-c++
 if add_languages('cpp', required: false, native: false)

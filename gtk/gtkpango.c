@@ -37,12 +37,16 @@ attr_list_merge_filter (PangoAttribute *attribute,
 
 /*
  * _gtk_pango_attr_list_merge:
- * @into: (nullable): a `PangoAttrList` where attributes are merged
+ * @into: (nullable) (transfer full): a `PangoAttrList` where attributes are merged
  * @from: (nullable): a `PangoAttrList` with the attributes to merge
  *
  * Merges attributes from @from into @into.
  *
- * Returns: the merged list.
+ * @from is never modified, and the returned list is never @from itself, so
+ * callers can keep merging into the result without writing into a list that
+ * belongs to someone else.
+ *
+ * Returns: (transfer full): the merged list.
  */
 PangoAttrList *
 _gtk_pango_attr_list_merge (PangoAttrList *into,
@@ -53,7 +57,7 @@ _gtk_pango_attr_list_merge (PangoAttrList *into,
       if (into)
         pango_attr_list_filter (from, attr_list_merge_filter, into);
       else
-        return pango_attr_list_ref (from);
+        return pango_attr_list_copy (from);
     }
 
   return into;
@@ -743,8 +747,6 @@ gtk_pango_get_run_attributes (PangoLayout     *layout,
   /* If offset out of range, set offset in range */
   if (offset > len)
     offset = len;
-  else if (offset < 0)
-    offset = 0;
 
   names = g_ptr_array_new_null_terminated (16, g_free, TRUE);
   values = g_ptr_array_new_null_terminated (16, g_free, TRUE);

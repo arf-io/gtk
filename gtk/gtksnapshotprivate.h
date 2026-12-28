@@ -56,15 +56,29 @@ void                    gtk_snapshot_push_repeat2               (GtkSnapshot    
                                                                  GskRectSnap             child_snap,
                                                                  GskRepeat               repeat);
 void                    gtk_snapshot_push_displacement          (GtkSnapshot            *snapshot,
-                                                                 const graphene_rect_t  *bounds,
+                                                                 const graphene_rect_t  *clip,
                                                                  const GdkColorChannel   channels[2],
                                                                  const graphene_size_t  *max,
                                                                  const graphene_size_t  *scale,
                                                                  const graphene_point_t *offset);
 void                    gtk_snapshot_push_arithmetic            (GtkSnapshot            *snapshot,
-                                                                 const graphene_rect_t  *bounds,
+                                                                 const graphene_rect_t  *clip,
                                                                  GdkColorState          *color_state,
                                                                  const float             factors[4]);
+void                    gtk_snapshot_push_blur2                 (GtkSnapshot            *snapshot,
+                                                                 const graphene_size_t  *sigma);
+void                    gtk_snapshot_push_color_matrix2         (GtkSnapshot             *snapshot,
+                                                                 const graphene_rect_t   *clip,
+                                                                 GdkColorState           *color_state,
+                                                                 const graphene_matrix_t *color_matrix,
+                                                                 const graphene_vec4_t   *color_offset);
+void                    gtk_snapshot_push_component_transfer2   (GtkSnapshot                *snapshot,
+                                                                 const graphene_rect_t      *clip,
+                                                                 GdkColorState              *color_state,
+                                                                 const GskComponentTransfer *red,
+                                                                 const GskComponentTransfer *green,
+                                                                 const GskComponentTransfer *blue,
+                                                                 const GskComponentTransfer *alpha);
 
 void                    gtk_snapshot_add_color                  (GtkSnapshot            *snapshot,
                                                                  const GdkColor         *color,

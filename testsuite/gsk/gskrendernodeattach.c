@@ -20,6 +20,7 @@
 #include "gsk/gskrendernodeprivate.h"
 #include "gsk/gskarithmeticnodeprivate.h"
 #include "gsk/gskblendnodeprivate.h"
+#include "gsk/gskblurnodeprivate.h"
 #include "gsk/gskcolormatrixnodeprivate.h"
 #include "gsk/gskcomponenttransfernodeprivate.h"
 #include "gsk/gskdisplacementnodeprivate.h"
@@ -140,7 +141,7 @@ node_attach (const GskRenderNode *node,
 
     case GSK_BLUR_NODE:
       child = node_attach (gsk_blur_node_get_child (node), surface, idx);
-      res = gsk_blur_node_new (child, gsk_blur_node_get_radius (node));
+      res = gsk_blur_node_new2 (child, gsk_blur_node_get_blur_radius (node));
       gsk_render_node_unref (child);
       return res;
 
@@ -217,7 +218,9 @@ G_GNUC_END_IGNORE_DEPRECATIONS
 
     case GSK_COMPONENT_TRANSFER_NODE:
       child = node_attach (gsk_component_transfer_node_get_child (node), surface, idx);
-      res = gsk_component_transfer_node_new2 (child,
+      res = gsk_component_transfer_node_new2 (&node->bounds,
+                                              gsk_component_transfer_node_get_snap (node),
+                                              child,
                                               gsk_component_transfer_node_get_color_state (node),
                                               gsk_component_transfer_node_get_transfer (node, 0),
                                               gsk_component_transfer_node_get_transfer (node, 1),

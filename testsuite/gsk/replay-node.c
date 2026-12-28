@@ -217,13 +217,15 @@ replay_color_matrix_node (GskRenderNode *node, GtkSnapshot *snapshot)
 {
   const graphene_matrix_t *matrix = gsk_color_matrix_node_get_color_matrix (node);
   const graphene_vec4_t *offset = gsk_color_matrix_node_get_color_offset (node);
+  const graphene_rect_t *bounds = &node->bounds;
+  GdkColorState *color_state = gsk_color_matrix_node_get_color_state (node);
   GskRenderNode *child = gsk_color_matrix_node_get_child (node);
   GskRectSnap snap = gsk_color_matrix_node_get_snap (node);
 
   gtk_snapshot_save (snapshot);
   gtk_snapshot_set_snap (snapshot, snap);
 
-  gtk_snapshot_push_color_matrix (snapshot, matrix, offset);
+  gtk_snapshot_push_color_matrix2 (snapshot, bounds, color_state, matrix, offset);
   replay_node (child, snapshot);
   gtk_snapshot_pop (snapshot);
 
@@ -362,10 +364,10 @@ replay_text_node (GskRenderNode *node, GtkSnapshot *snapshot)
 static void
 replay_blur_node (GskRenderNode *node, GtkSnapshot *snapshot)
 {
-  float radius = gsk_blur_node_get_radius (node);
   GskRenderNode *child = gsk_blur_node_get_child (node);
 
-  gtk_snapshot_push_blur (snapshot, radius);
+  gtk_snapshot_push_blur2 (snapshot,
+                           gsk_blur_node_get_blur_radius (node));
   replay_node (child, snapshot);
   gtk_snapshot_pop (snapshot);
 }
@@ -458,19 +460,20 @@ replay_stroke_node (GskRenderNode *node, GtkSnapshot *snapshot)
 static void
 replay_component_transfer_node (GskRenderNode *node, GtkSnapshot *snapshot)
 {
-  GtkSnapshot *snapshot2;
-  GskRenderNode *node2;
+  gtk_snapshot_save (snapshot);
+  gtk_snapshot_set_snap (snapshot, gsk_component_transfer_node_get_snap (node));
 
-  snapshot2 = gtk_snapshot_new ();
-  replay_node (gsk_component_transfer_node_get_child (node), snapshot2);
-  node2 = gsk_component_transfer_node_new2 (gtk_snapshot_free_to_node (snapshot2),
-                                            gsk_component_transfer_node_get_color_state (node),
-                                            gsk_component_transfer_node_get_transfer (node, 0),
-                                            gsk_component_transfer_node_get_transfer (node, 1),
-                                            gsk_component_transfer_node_get_transfer (node, 2),
-                                            gsk_component_transfer_node_get_transfer (node, 3));
-  gtk_snapshot_append_node (snapshot, node2);
-  gsk_render_node_unref (node2);
+  gtk_snapshot_push_component_transfer2 (snapshot,
+                                         &node->bounds,
+                                         gsk_component_transfer_node_get_color_state (node),
+                                         gsk_component_transfer_node_get_transfer (node, 0),
+                                         gsk_component_transfer_node_get_transfer (node, 1),
+                                         gsk_component_transfer_node_get_transfer (node, 2),
+                                         gsk_component_transfer_node_get_transfer (node, 3));
+  replay_node (gsk_component_transfer_node_get_child (node), snapshot);
+  gtk_snapshot_pop (snapshot);
+
+  gtk_snapshot_restore (snapshot);
 }
 
 static void
@@ -521,7 +524,7 @@ static void
 replay_displacement_node (GskRenderNode *node, GtkSnapshot *snapshot)
 {
   gtk_snapshot_push_displacement (snapshot,
-                                  &node->bounds,
+                                  gsk_displacement_node_get_clip (node),
                                   gsk_displacement_node_get_channels (node),
                                   gsk_displacement_node_get_max (node),
                                   gsk_displacement_node_get_scale (node),

@@ -161,6 +161,10 @@ void         svg_element_get_line            (SvgElement            *element,
                                               const graphene_rect_t *viewport,
                                               gboolean               current);
 
+gboolean     svg_element_get_current_rect    (SvgElement            *element,
+                                              const graphene_rect_t *viewport,
+                                              GskRoundedRect        *rect);
+
 GskPath *    svg_element_get_path            (SvgElement            *element,
                                               const graphene_rect_t *viewport,
                                               gboolean               current);
@@ -332,5 +336,10 @@ GListModel *    svg_element_observe_animations  (SvgElement *element);
 GListModel *    svg_element_observe_filters     (SvgElement *element);
 
 GListModel *    svg_element_observe_color_stops (SvgElement *element);
+
+gboolean        svg_element_holds_text_content  (SvgElement *element);
+void            svg_element_add_text_content    (SvgElement *element,
+                                                 const char *text,
+                                                 size_t      len);
 
 G_END_DECLS

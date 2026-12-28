@@ -164,6 +164,7 @@ should_run_source (GdkFrameClockIdle *self)
 
   return !gdk_frame_clock_is_stopped (clock) &&
          !gdk_frame_clock_is_in_frame (clock) &&
+         gdk_frame_clock_get_throttling (clock) == 0 &&
          (gdk_frame_clock_get_requested (clock) != 0 || gdk_frame_clock_is_updating (clock));
 }
 
@@ -355,11 +356,12 @@ gdk_frame_clock_source_cb (void *data)
   GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (data);
   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
   GdkFrameClock *clock = GDK_FRAME_CLOCK (self);
+  gboolean needs_frame;
 
   priv->source = NULL;
   priv->min_next_frame_time = 0;
 
-  gdk_frame_clock_frame (GDK_FRAME_CLOCK (self));
+  needs_frame = gdk_frame_clock_frame (clock);
 
   /* If there is throttling in the backend layer, then we'll do another
    * update as soon as the backend unthrottles (if there is work to do),
@@ -378,7 +380,9 @@ gdk_frame_clock_source_cb (void *data)
        * receiving "frame drawn" events shortly after losing them, then we should still be in sync.
        */
       uint64_t smooth_cycle_start = priv->smoothed_frame_time_base - priv->smoothed_frame_time_phase;
-      priv->min_next_frame_time = smooth_cycle_start + priv->smoothed_frame_time_period;
+
+      if (needs_frame)
+        priv->min_next_frame_time = smooth_cycle_start + priv->smoothed_frame_time_period;
 
       maybe_start_idle (self, FALSE);
     }
@@ -427,6 +431,15 @@ gdk_frame_clock_idle_end_updating (GdkFrameClock *clock)
 }
 
 static void
+gdk_frame_clock_idle_stop_throttling (GdkFrameClock *clock,
+                                      gint64         frame_counter)
+{
+  GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (clock);
+
+  maybe_start_idle (self, TRUE);
+}
+
+static void
 gdk_frame_clock_idle_stop (GdkFrameClock *clock)
 {
   GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (clock);
@@ -468,6 +481,7 @@ gdk_frame_clock_idle_class_init (GdkFrameClockIdleClass *klass)
   frame_clock_class->request_phase = gdk_frame_clock_idle_request_phase;
   frame_clock_class->begin_updating = gdk_frame_clock_idle_begin_updating;
   frame_clock_class->end_updating = gdk_frame_clock_idle_end_updating;
+  frame_clock_class->stop_throttling = gdk_frame_clock_idle_stop_throttling;
   frame_clock_class->start = gdk_frame_clock_idle_start;
   frame_clock_class->stop = gdk_frame_clock_idle_stop;
 }

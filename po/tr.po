@@ -22,8 +22,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gtk\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/gtk/-/issues/\n"
-"POT-Creation-Date: 2026-10-01 12:32+0000\n"
-"PO-Revision-Date: 2026-10-11 08:00+0300\n"
+"POT-Creation-Date: 2026-10-10 11:03+0000\n"
+"PO-Revision-Date: 2026-08-28 08:00+0300\n"
 "Last-Translator: Emin Tufan Çetin <etcetin@gmail.com>\n"
 "Language-Team: Türkçe <takim@gnome.org.tr>\n"
 "Language: tr\n"
@@ -93,11 +93,11 @@ msgstr "İçerikler “%s” olarak sağlanamıyor"
 msgid "Cannot provide contents as %s"
 msgstr "İçerikler %s olarak sağlanamıyor"
 
-#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:474
+#: gdk/gdkdisplay.c:179 gdk/gdkglcontext.c:482
 msgid "The current backend does not support OpenGL"
 msgstr "Şimdiki arka uç OpenGL’i desteklemiyor"
 
-#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:1954
+#: gdk/gdkdisplay.c:1024 gdk/gdkvulkancontext.c:2214
 msgid "Vulkan support disabled via GDK_DISABLE"
 msgstr "Vulkan desteği GDK_DISABLE yoluyla devre dışı bırakıldı"
 
@@ -157,24 +157,24 @@ msgstr "Diğer uygulamalardan sürükle ve bırak desteklenmemektedir."
 msgid "No compatible formats to transfer contents."
 msgstr "İçerikleri aktarmak için uyumlu biçim yok."
 
-#: gdk/gdkglcontext.c:434 gdk/x11/gdkglcontext-glx.c:654
+#: gdk/gdkglcontext.c:442 gdk/x11/gdkglcontext-glx.c:656
 msgid "No GL API allowed."
 msgstr "İzin verilen GP API yok."
 
-#: gdk/gdkglcontext.c:457 gdk/win32/gdkglcontext-win32-wgl.c:654
-#: gdk/win32/gdkglcontext-win32-wgl.c:777 gdk/x11/gdkglcontext-glx.c:700
+#: gdk/gdkglcontext.c:465 gdk/win32/gdkglcontext-win32-wgl.c:656
+#: gdk/win32/gdkglcontext-win32-wgl.c:779 gdk/x11/gdkglcontext-glx.c:702
 msgid "Unable to create a GL context"
 msgstr "GL bağlamı oluşturulamadı"
 
-#: gdk/gdkglcontext.c:1446
+#: gdk/gdkglcontext.c:1598
 msgid "OpenGL ES API disabled via GDK_DISABLE"
 msgstr "OpenGL ES API, GDK_DISABLE aracılığıyla devre dışı bırakıldı"
 
-#: gdk/gdkglcontext.c:1458
+#: gdk/gdkglcontext.c:1610
 msgid "OpenGL API disabled via GDK_DISABLE"
 msgstr "OpenGL API, GDK_DISABLE aracılığıyla devre dışı bırakıldı"
 
-#: gdk/gdkglcontext.c:1469
+#: gdk/gdkglcontext.c:1621
 #, c-format
 msgid "Application does not support %s API"
 msgstr "Uygulama %s APIsini desteklemiyor"
@@ -182,12 +182,12 @@ msgstr "Uygulama %s APIsini desteklemiyor"
 #. translators: This is about OpenGL backend names, like
 #. * "Trying to use X11 GLX, but EGL is already in use"
 #.
-#: gdk/gdkglcontext.c:2270
+#: gdk/gdkglcontext.c:2422
 #, c-format
 msgid "Trying to use %s, but %s is already in use"
 msgstr "%s kullanılmaya çalışılıyor ancak şu anda %s kullanılıyor"
 
-#: gdk/gdkglcontext.c:2281
+#: gdk/gdkglcontext.c:2433
 #, c-format
 msgid "Trying to use %s, but it is disabled via GDK_DISABLE"
 msgstr ""
@@ -748,26 +748,26 @@ msgstr "IDataObject_GetData (0x%x) başarısız, 0x%lx döndürüyor"
 msgid "Failed to transmute DnD data W32 format 0x%x to %p (%s)"
 msgstr "W32 biçimli 0x%x DnD verisi, %p hedefine dönüştürülemedi (%s)"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:584
+#: gdk/win32/gdkglcontext-win32-wgl.c:586
 msgid "No GL implementation is available"
 msgstr "Kullanılabilir GL uygulaması yok"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:668
+#: gdk/win32/gdkglcontext-win32-wgl.c:670
 #, c-format
 msgid "WGL version %d.%d is too low, need at least %d.%d"
 msgstr "WGL sürümü %d.%d çok düşük, en az %d.%d gerekiyor"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:687
+#: gdk/win32/gdkglcontext-win32-wgl.c:689
 #, c-format
 msgid "GL implementation cannot share GL contexts"
 msgstr "GL uygulaması GL bağlamlarını paylaşamaz"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:846
+#: gdk/win32/gdkglcontext-win32-wgl.c:848
 #, c-format
 msgid "Unsupported pixel format %d set on Window"
 msgstr "Pencerede desteklenmeyen %d piksel biçimi belirlendi"
 
-#: gdk/win32/gdkglcontext-win32-wgl.c:855
+#: gdk/win32/gdkglcontext-win32-wgl.c:857
 msgid "No available configurations for the given pixel format"
 msgstr "Verilen piksel biçimi için kullanılabilir yapılandırma yok"
 
@@ -829,15 +829,15 @@ msgstr "Pano yöneticisi seçimi depolayamadı."
 msgid "Cannot store clipboard. No clipboard manager is active."
 msgstr "Pano depolanamadı. Etkin pano yöneticisi yok."
 
-#: gdk/x11/gdkglcontext-glx.c:820
+#: gdk/x11/gdkglcontext-glx.c:822
 msgid "No GLX configurations available"
 msgstr "Kullanılabilir GLX yapılandırması yok"
 
-#: gdk/x11/gdkglcontext-glx.c:907
+#: gdk/x11/gdkglcontext-glx.c:909
 msgid "No GLX configuration with required features found"
 msgstr "Gerekli özellikleri olan GLX yapılandırması bulunamadı"
 
-#: gdk/x11/gdkglcontext-glx.c:983
+#: gdk/x11/gdkglcontext-glx.c:985
 msgid "GLX is not supported"
 msgstr "GLX desteklenmiyor"
 
@@ -877,7 +877,7 @@ msgstr "OpenGL ES 3.0, bu gerçekleyicice desteklenmiyor."
 msgid "OpenGL 3.3 required"
 msgstr "OpenGL 3.3 gerekli"
 
-#: gsk/gpu/gskvulkanrenderer.c:164
+#: gsk/gpu/gskvulkanrenderer.c:163
 msgid "Vulkan support disabled during GTK build"
 msgstr "Vulkan desteği GTK inşasında devre dışı bırakıldı"
 
@@ -2249,12 +2249,12 @@ msgid "_Edit"
 msgstr "_Düzenle"
 
 #: gtk/gtkeditablelabel.c:171 gtk/gtklabel.c:5896 gtk/gtktext.c:6387
-#: gtk/gtktextview.c:9264
+#: gtk/gtktextview.c:9262
 msgid "_Copy"
 msgstr "_Kopyala"
 
 #: gtk/gtkeditablelabel.c:342 gtk/gtklabel.c:5956 gtk/gtktext.c:2867
-#: gtk/gtktextview.c:9342
+#: gtk/gtktextview.c:9340
 msgid "Context menu"
 msgstr "Bağlamsal menü"
 
@@ -2421,7 +2421,7 @@ msgid "If you delete an item, it will be permanently lost."
 msgstr "Eğer bir öge silerseniz kalıcı olarak kaybolur."
 
 #: gtk/gtkfilechooserwidget.c:1251 gtk/gtkfilechooserwidget.c:1850
-#: gtk/gtklabel.c:5898 gtk/gtktext.c:6395 gtk/gtktextview.c:9272
+#: gtk/gtklabel.c:5898 gtk/gtktext.c:6395 gtk/gtktextview.c:9270
 msgid "_Delete"
 msgstr "_Sil"
 
@@ -2781,15 +2781,15 @@ msgstr "Kapat"
 msgid "Close the infobar"
 msgstr "Bilgi çubuğunu kapat"
 
-#: gtk/gtklabel.c:5895 gtk/gtktext.c:6383 gtk/gtktextview.c:9260
+#: gtk/gtklabel.c:5895 gtk/gtktext.c:6383 gtk/gtktextview.c:9258
 msgid "Cu_t"
 msgstr "Ke_s"
 
-#: gtk/gtklabel.c:5897 gtk/gtktext.c:6391 gtk/gtktextview.c:9268
+#: gtk/gtklabel.c:5897 gtk/gtktext.c:6391 gtk/gtktextview.c:9266
 msgid "_Paste"
 msgstr "_Yapıştır"
 
-#: gtk/gtklabel.c:5903 gtk/gtktext.c:6404 gtk/gtktextview.c:9293
+#: gtk/gtklabel.c:5903 gtk/gtktext.c:6404 gtk/gtktextview.c:9291
 msgid "Select _All"
 msgstr "_Tümünü Seç"
 
@@ -4305,12 +4305,12 @@ msgstr "Kısayollar"
 msgid "Search Results"
 msgstr "Arama Sonuçları"
 
-#: gtk/deprecated/gtkshortcutswindow.c:1047 gtk/ui/gtkemojichooser.ui:353
+#: gtk/deprecated/gtkshortcutswindow.c:1047 gtk/ui/gtkemojichooser.ui:93
 #: gtk/ui/gtkfilechooserwidget.ui:253
 msgid "No Results Found"
 msgstr "Hiçbir Sonuç Bulunamadı"
 
-#: gtk/deprecated/gtkshortcutswindow.c:1058 gtk/ui/gtkemojichooser.ui:363
+#: gtk/deprecated/gtkshortcutswindow.c:1058 gtk/ui/gtkemojichooser.ui:103
 #: gtk/ui/gtkfilechooserwidget.ui:263 gtk/ui/gtkplacesview.ui:207
 msgid "Try a different search"
 msgstr "Başka arama deneyin"
@@ -4324,7 +4324,7 @@ msgstr "Kenar Çubuğu"
 msgid "Change di_rection"
 msgstr "_Yönü değiştir"
 
-#: gtk/gtktext.c:6414 gtk/gtktextview.c:9298
+#: gtk/gtktext.c:6414 gtk/gtktextview.c:9296
 msgid "Insert _Emoji"
 msgstr "_Emoji Ekle"
 
@@ -4484,11 +4484,11 @@ msgctxt "Line ending name"
 msgid "Mac OS Classic"
 msgstr "Mac OS Classic"
 
-#: gtk/gtktextview.c:9280
+#: gtk/gtktextview.c:9278
 msgid "_Undo"
 msgstr "_Geri Al"
 
-#: gtk/gtktextview.c:9284
+#: gtk/gtktextview.c:9282
 msgid "_Redo"
 msgstr "_Yinele"
 
@@ -5128,16 +5128,16 @@ msgstr "(yazılabilir değil)"
 msgid "Defined At"
 msgstr "Şurada Tanımlanmış"
 
-#: gtk/inspector/recorder.c:2250
+#: gtk/inspector/recorder.c:2257
 #, c-format
 msgid "Saving RenderNode failed"
 msgstr "RenderNode kaydetme başarısız"
 
-#: gtk/inspector/recorder.c:2440
+#: gtk/inspector/recorder.c:2447
 msgid "Frame"
 msgstr "Çerçeve"
 
-#: gtk/inspector/recorder.c:2463
+#: gtk/inspector/recorder.c:2470
 msgid "<b>Start of Recording</b>"
 msgstr "<b>Kayıt Başlangıcı</b>"
 
@@ -7255,55 +7255,55 @@ msgstr "(Yok)"
 msgid "Search…"
 msgstr "Arama…"
 
-#: gtk/ui/gtkemojichooser.ui:71 gtk/ui/gtkemojichooser.ui:241
+#: gtk/ui/gtkemojichooser.ui:132
+msgctxt "emoji category"
+msgid "Recent"
+msgstr "Son"
+
+#: gtk/ui/gtkemojichooser.ui:143
 msgctxt "emoji category"
 msgid "Smileys & People"
 msgstr "Gülen Yüzler ve İnsanlar"
 
-#: gtk/ui/gtkemojichooser.ui:96 gtk/ui/gtkemojichooser.ui:250
+#: gtk/ui/gtkemojichooser.ui:154
 msgctxt "emoji category"
 msgid "Body & Clothing"
 msgstr "Vücut ve Giyim"
 
-#: gtk/ui/gtkemojichooser.ui:121 gtk/ui/gtkemojichooser.ui:259
+#: gtk/ui/gtkemojichooser.ui:165
 msgctxt "emoji category"
 msgid "Animals & Nature"
 msgstr "Hayvanlar ve Doğa"
 
-#: gtk/ui/gtkemojichooser.ui:135 gtk/ui/gtkemojichooser.ui:268
+#: gtk/ui/gtkemojichooser.ui:176
 msgctxt "emoji category"
 msgid "Food & Drink"
 msgstr "Yeme ve İçme"
 
-#: gtk/ui/gtkemojichooser.ui:149 gtk/ui/gtkemojichooser.ui:277
+#: gtk/ui/gtkemojichooser.ui:187
 msgctxt "emoji category"
 msgid "Travel & Places"
 msgstr "Seyahat ve Yerler"
 
-#: gtk/ui/gtkemojichooser.ui:163 gtk/ui/gtkemojichooser.ui:286
+#: gtk/ui/gtkemojichooser.ui:198
 msgctxt "emoji category"
 msgid "Activities"
 msgstr "Etkinlikler"
 
-#: gtk/ui/gtkemojichooser.ui:177 gtk/ui/gtkemojichooser.ui:295
+#: gtk/ui/gtkemojichooser.ui:209
 msgctxt "emoji category"
 msgid "Objects"
 msgstr "Nesneler"
 
-#: gtk/ui/gtkemojichooser.ui:191 gtk/ui/gtkemojichooser.ui:304
+#: gtk/ui/gtkemojichooser.ui:220
 msgctxt "emoji category"
 msgid "Symbols"
 msgstr "Simgeler"
 
-#: gtk/ui/gtkemojichooser.ui:205 gtk/ui/gtkemojichooser.ui:313
+#: gtk/ui/gtkemojichooser.ui:231
 msgctxt "emoji category"
 msgid "Flags"
 msgstr "Bayraklar"
-
-#: gtk/ui/gtkemojichooser.ui:232
-msgctxt "emoji category"
-msgid "Recent"
-msgstr "Son"
 
 #: gtk/ui/gtkfilechooserwidget.ui:71
 msgid "Create Folder"

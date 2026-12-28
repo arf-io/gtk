@@ -55,6 +55,7 @@ struct _GskDisplacementNode
   graphene_size_t scale;
   graphene_point_t offset;
   GskRectSnap snap;
+  graphene_rect_t clip;
 };
 
 static void
@@ -78,7 +79,7 @@ get_channel (guint32         pixel,
 
   if (channel == GDK_COLOR_CHANNEL_ALPHA)
     return alpha;
-  
+
   if (alpha == 0.0f)
     return 0.0f;
 
@@ -110,31 +111,11 @@ sample_image (guchar *image,
 }
 
 static void
-get_matrix (cairo_pattern_t *pattern,
-            cairo_surface_t *surface,
-            cairo_matrix_t  *out_matrix)
-{
-  cairo_matrix_t pattern_matrix, surface_matrix;
-
-  cairo_pattern_get_matrix (pattern, &pattern_matrix);
-  gdk_cairo_surface_get_device_matrix (surface, &surface_matrix);
-
-  DEBUG ("pattern: %g %g %g\n         %g %g %g\n",
-           pattern_matrix.xx, pattern_matrix.yx, pattern_matrix.x0,
-           pattern_matrix.yx, pattern_matrix.yy, pattern_matrix.y0);
-  DEBUG ("surface: %g %g %g\n         %g %g %g\n",
-           surface_matrix.xx, surface_matrix.yx, surface_matrix.x0,
-           surface_matrix.yx, surface_matrix.yy, surface_matrix.y0);
-
-  cairo_matrix_multiply (out_matrix, &pattern_matrix, &surface_matrix);
-}
-
-static void
 apply_displacement (GskDisplacementNode *self,
                     cairo_surface_t     *image_surface,
-                    cairo_pattern_t     *displacement_pattern)
+                    cairo_surface_t     *d_surface)
 {
-  cairo_surface_t *d_surface, *d_image, *i_image;
+  cairo_surface_t *d_image, *i_image;
   cairo_matrix_t d_matrix, i_matrix;
   guchar *d_data, *i_data;
   gsize x, y, d_width, d_height, d_stride, i_width, i_height, i_stride;
@@ -142,10 +123,9 @@ apply_displacement (GskDisplacementNode *self,
   float h, v;
   guint32* pixel_data;
 
-  cairo_pattern_get_surface (displacement_pattern, &d_surface);
   d_image = cairo_surface_map_to_image (d_surface, NULL);
   g_assert (cairo_image_surface_get_format (d_image) == CAIRO_FORMAT_ARGB32);
-  get_matrix (displacement_pattern, d_surface, &d_matrix);
+  gdk_cairo_surface_get_device_matrix (d_surface, &d_matrix);
   d_data = cairo_image_surface_get_data (d_image);
   d_width = cairo_image_surface_get_width (d_image);
   d_height = cairo_image_surface_get_height (d_image);
@@ -208,40 +188,49 @@ gsk_displacement_node_draw (GskRenderNode *node,
                             GskCairoData  *data)
 {
   GskDisplacementNode *self = (GskDisplacementNode *) node;
-  cairo_pattern_t *displacement;
-  cairo_surface_t *child_surface;
-  cairo_t *child_cr;
+  cairo_surface_t *displacement, *child;
+  cairo_t *cr2;
   graphene_rect_t bounds, child_bounds;
 
-  if (!gsk_cairo_rect_snap (cr, &node->bounds, self->snap, &bounds))
+  if (!gsk_cairo_rect_snap (cr, &self->clip, self->snap, &bounds))
     return;
 
-  graphene_rect_inset (&child_bounds, - self->max.width, - self->max.height);
-  if (!gsk_rect_intersection (&bounds, &self->child->bounds, &child_bounds))
-    return;
-
-  /* clip so the push_group() creates a smaller surface */
   gdk_cairo_rect (cr, &bounds);
   cairo_clip (cr);
   if (gdk_cairo_is_all_clipped (cr))
     return;
 
-  cairo_push_group_with_content (cr, CAIRO_CONTENT_COLOR_ALPHA);
-  gsk_render_node_draw_full (self->displacement, cr, data);
-  displacement = cairo_pop_group (cr);
+  _graphene_rect_init_from_clip_extents (&bounds, cr);
 
-  child_surface = gdk_cairo_create_similar_surface (cr, CAIRO_CONTENT_COLOR_ALPHA, &child_bounds);
-  child_cr = cairo_create (child_surface);
-  gsk_render_node_draw_full (self->child, child_cr, data);
-  cairo_destroy (child_cr);
+  child_bounds = bounds;
+  graphene_rect_inset (&child_bounds, - self->max.width, - self->max.height);
+  if (!gsk_rect_intersection (&child_bounds, &self->child->bounds, &child_bounds))
+    return;
+  if (!gsk_cairo_rect_snap (cr, &child_bounds, GSK_RECT_SNAP_GROW, &child_bounds))
+    return;
 
-  apply_displacement (self, child_surface, displacement);
+  if (!gsk_rect_intersection (&bounds, &self->displacement->bounds, &bounds))
+    return;
+  if (!gsk_cairo_rect_snap (cr, &bounds, GSK_RECT_SNAP_GROW, &bounds))
+    return;
 
-  cairo_set_source (cr, displacement);
+  displacement = gdk_cairo_create_similar_image (cr, CAIRO_FORMAT_ARGB32, &bounds);
+  cr2 = cairo_create (displacement);
+  gsk_render_node_draw_full (self->displacement, cr2, data);
+  cairo_destroy (cr2);
+
+  child = gdk_cairo_create_similar_image (cr, CAIRO_FORMAT_ARGB32, &child_bounds);
+  cr2 = cairo_create (child);
+  gsk_render_node_draw_full (self->child, cr2, data);
+  cairo_destroy (cr2);
+
+  apply_displacement (self, child, displacement);
+
+  cairo_set_source_surface (cr, displacement, 0, 0);
   cairo_paint (cr);
 
-  cairo_surface_destroy (child_surface);
-  cairo_pattern_destroy (displacement);
+  cairo_surface_destroy (child);
+  cairo_surface_destroy (displacement);
 }
 
 static void
@@ -282,6 +271,7 @@ gsk_displacement_node_diff (GskRenderNode *node1,
 
   if (!gsk_rect_equal (&node1->bounds, &node2->bounds) ||
       self1->snap != self2->snap ||
+      !gsk_rect_equal (&self1->clip, &self2->clip) ||
       self1->channels[0] != self2->channels[0] ||
       self1->channels[1] != self2->channels[1] ||
       !graphene_size_equal (&self1->max, &self2->max) ||
@@ -336,7 +326,7 @@ gsk_displacement_node_replay (GskRenderNode   *node,
     }
   else
     {
-      result = gsk_displacement_node_new (&node->bounds,
+      result = gsk_displacement_node_new (&self->clip,
                                           self->snap,
                                           child,
                                           displacement,
@@ -391,12 +381,12 @@ GSK_DEFINE_RENDER_NODE_TYPE (GskDisplacementNode, gsk_displacement_node)
 
 /*< private >
  * gsk_displacement_node_new:
- * @bounds: The rectangle to apply to
+ * @clip: The rectangle to operate in
  * @snap: how to snap the rectangle to the pixel grid
  * @child: The child to displace
  * @displacement: The dissplacement mask
- * @channels: Which channels to usefor the displacement in horizontal and
- *   vertical direction respectively.
+ * @channels: Which channels to use for the displacement in horizontal
+ *   and vertical direction, respectively
  * @max: The maximum displacement in units
  * @scale: The scale to apply to the displacement value
  * @offset: The offset to apply to the displacement value
@@ -410,10 +400,19 @@ GSK_DEFINE_RENDER_NODE_TYPE (GskDisplacementNode, gsk_displacement_node)
  * applying the formula `value = scale * (value - offset)` and clamping the
  * resulting value to be between `-max` and `max`.
  *
+ * Note: if the @displacement mask is an 8-bit texture, using 0.5 as offset
+ * introduces a small shift that can cause blurryness. To avoid that, use
+ * an offset of 127./128. in this case.
+ *
+ * Note: transparent parts of the @displacement mask can cause unexpected
+ * shifts due to their pixel value of 0 for all channels. To avoid that,
+ * fill such areas of the mask with a uniform value that matches the offset
+ * in the relevant channels.
+ *
  * Returns: (transfer full) (type GskDisplacementNode): A new `GskRenderNode`
  */
 GskRenderNode *
-gsk_displacement_node_new (const graphene_rect_t  *bounds,
+gsk_displacement_node_new (const graphene_rect_t  *clip,
                            GskRectSnap             snap,
                            GskRenderNode          *child,
                            GskRenderNode          *displacement,
@@ -434,7 +433,10 @@ gsk_displacement_node_new (const graphene_rect_t  *bounds,
 
   self = gsk_render_node_alloc (GSK_TYPE_DISPLACEMENT_NODE);
   node = (GskRenderNode *) self;
-  node->bounds = *bounds;
+
+  node->bounds = *clip;
+  self->clip = *clip;
+
   self->snap = snap;
   self->child = gsk_render_node_ref (child);
   self->displacement = gsk_render_node_ref (displacement);
@@ -456,8 +458,6 @@ gsk_displacement_node_new (const graphene_rect_t  *bounds,
   node->bilevel_opacity = gsk_render_node_is_bilevel_opacity (child);
   node->contains_subsurface_node = gsk_render_node_contains_subsurface_node (child) ||
                                    gsk_render_node_contains_subsurface_node (displacement);
-  node->contains_copy_paste_node = gsk_render_node_contains_copy_paste_node (child) ||
-                                   gsk_render_node_contains_copy_paste_node (displacement);
   node->contains_paste_node = gsk_render_node_contains_paste_node (child) ||
                               gsk_render_node_contains_paste_node (displacement);
 
@@ -534,4 +534,12 @@ gsk_displacement_node_get_snap (const GskRenderNode *node)
   const GskDisplacementNode *self = (const GskDisplacementNode *) node;
 
   return self->snap;
+}
+
+const graphene_rect_t *
+gsk_displacement_node_get_clip (const GskRenderNode *node)
+{
+  const GskDisplacementNode *self = (const GskDisplacementNode *) node;
+
+  return &self->clip;
 }

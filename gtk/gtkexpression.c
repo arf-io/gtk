@@ -367,6 +367,8 @@ type_name ## _get_type (void) \
 
 /* {{{ GtkExpression internals */
 
+static guint notify_signal_id;
+
 static void
 value_expression_init (GValue *value)
 {
@@ -747,6 +749,8 @@ gtk_expression_get_type (void)
                                      &event_info, &finfo,
                                      G_TYPE_FLAG_ABSTRACT);
 
+      notify_signal_id = g_signal_lookup ("notify", G_TYPE_OBJECT);
+
       g_once_init_leave (&expression_type__volatile, expression_type);
     }
 
@@ -1001,9 +1005,19 @@ struct _GtkObjectExpression
 
 struct _GtkObjectExpressionWatch
 {
-  GtkExpressionNotify    notify;
-  gpointer               user_data;
+  GtkExpressionNotify notify;
+  gpointer            user_data;
+  guint               refs;
+  gboolean            active;
 };
+
+static void
+gtk_object_expression_watch_unref (GtkObjectExpressionWatch *owatch)
+{
+  owatch->refs--;
+  if (owatch->refs == 0)
+    g_free (owatch);
+}
 
 static void
 gtk_object_expression_weak_ref_cb (gpointer  data,
@@ -1014,14 +1028,30 @@ gtk_object_expression_weak_ref_cb (gpointer  data,
 
   if (self != NULL)
     {
-      GSList *iter = self->watches;
+      GPtrArray *pending;
+      GSList *iter;
+      guint i;
 
-      while (iter)
+      pending = g_ptr_array_new_with_free_func ((GDestroyNotify) gtk_object_expression_watch_unref);
+      gtk_expression_ref ((GtkExpression *) self);
+      for (iter = self->watches; iter != NULL; iter = iter->next)
         {
           GtkObjectExpressionWatch *owatch = iter->data;
-          iter = iter->next;
-          owatch->notify (owatch->user_data);
+
+          owatch->refs++;
+          g_ptr_array_add (pending, owatch);
         }
+
+      for (i = 0; i < pending->len; i++)
+        {
+          GtkObjectExpressionWatch *owatch = g_ptr_array_index (pending, i);
+
+          if (owatch->active)
+            owatch->notify (owatch->user_data);
+        }
+
+      g_ptr_array_unref (pending);
+      gtk_expression_unref ((GtkExpression *) self);
     }
 
   weak_ref_guard_unref (guard);
@@ -1085,7 +1115,7 @@ gtk_object_expression_evaluate (GtkExpression *expr,
 static gsize
 gtk_object_expression_watch_size (GtkExpression *expr)
 {
-  return sizeof (GtkObjectExpressionWatch);
+  return sizeof (GtkObjectExpressionWatch *);
 }
 
 static void
@@ -1096,10 +1126,13 @@ gtk_object_expression_watch (GtkExpression         *expr,
                              gpointer               user_data)
 {
   GtkObjectExpression *self = (GtkObjectExpression *) expr;
-  GtkObjectExpressionWatch *owatch = (GtkObjectExpressionWatch *) watch;
+  GtkObjectExpressionWatch *owatch = g_new0 (GtkObjectExpressionWatch, 1);
 
   owatch->notify = notify;
   owatch->user_data = user_data;
+  owatch->refs = 1;
+  owatch->active = TRUE;
+  *(GtkObjectExpressionWatch **) watch = owatch;
   self->watches = g_slist_prepend (self->watches, owatch);
 }
 
@@ -1108,8 +1141,11 @@ gtk_object_expression_unwatch (GtkExpression         *expr,
                                GtkExpressionSubWatch *watch)
 {
   GtkObjectExpression *self = (GtkObjectExpression *) expr;
+  GtkObjectExpressionWatch *owatch = g_steal_pointer ((GtkObjectExpressionWatch **) watch);
 
-  self->watches = g_slist_remove (self->watches, watch);
+  self->watches = g_slist_remove (self->watches, owatch);
+  owatch->active = FALSE;
+  gtk_object_expression_watch_unref (owatch);
 }
 
 static const GtkExpressionTypeInfo gtk_object_expression_info =
@@ -1224,38 +1260,26 @@ gtk_property_expression_is_static (GtkExpression *expr)
 
 static GObject *
 gtk_property_expression_get_object (GtkPropertyExpression *self,
-                                    gpointer               this)
+                                    gpointer               this,
+                                    GValue                *expr_value)
 {
-  GValue expr_value = G_VALUE_INIT;
   GObject *object;
 
   if (self->expr == NULL)
-    {
-      if (this)
-        return g_object_ref (this);
-      else
-        return NULL;
-    }
+    return this;
 
-  if (!gtk_expression_evaluate (self->expr, this, &expr_value))
+  if (!gtk_expression_evaluate (self->expr, this, expr_value))
     return NULL;
 
-  if (!G_VALUE_HOLDS_OBJECT (&expr_value))
-    {
-      g_value_unset (&expr_value);
-      return NULL;
-    }
+  if (!G_VALUE_HOLDS_OBJECT (expr_value))
+    return NULL;
 
-  object = g_value_dup_object (&expr_value);
-  g_value_unset (&expr_value);
+  object = g_value_get_object (expr_value);
   if (object == NULL)
     return NULL;
 
   if (!G_TYPE_CHECK_INSTANCE_TYPE (object, self->pspec->owner_type))
-    {
-      g_object_unref (object);
-      return NULL;
-    }
+    return NULL;
 
   return object;
 }
@@ -1266,15 +1290,17 @@ gtk_property_expression_evaluate (GtkExpression *expr,
                                   GValue        *value)
 {
   GtkPropertyExpression *self = (GtkPropertyExpression *) expr;
+  GValue expr_value = G_VALUE_INIT;
   GObject *object;
 
-  object = gtk_property_expression_get_object (self, this);
-  if (object == NULL)
-    return FALSE;
+  object = gtk_property_expression_get_object (self, this, &expr_value);
+  if (object != NULL)
+    g_object_get_property (object, self->pspec->name, value);
 
-  g_object_get_property (object, self->pspec->name, value);
-  g_object_unref (object);
-  return TRUE;
+  if (G_VALUE_TYPE (&expr_value) != G_TYPE_INVALID)
+    g_value_unset (&expr_value);
+
+  return object != NULL;
 }
 
 typedef struct _GtkPropertyExpressionWatch GtkPropertyExpressionWatch;
@@ -1311,23 +1337,26 @@ gtk_property_expression_watch_notify_cb (GObject                    *object,
 static void
 gtk_property_expression_watch_create_closure (GtkPropertyExpressionWatch *pwatch)
 {
+  GValue expr_value = G_VALUE_INIT;
   GObject *object;
 
-  object = gtk_property_expression_get_object (pwatch->expr, pwatch->this);
+  object = gtk_property_expression_get_object (pwatch->expr, pwatch->this, &expr_value);
   if (object == NULL)
-    return;
+    goto out;
 
   pwatch->closure = g_cclosure_new (G_CALLBACK (gtk_property_expression_watch_notify_cb), pwatch, NULL);
   if (!g_signal_connect_closure_by_id (object,
-                                       g_signal_lookup ("notify", G_OBJECT_TYPE (object)),
-                                       g_quark_from_string (pwatch->expr->pspec->name),
+                                       notify_signal_id,
+                                       g_param_spec_get_name_quark (pwatch->expr->pspec),
                                        g_closure_ref (pwatch->closure),
                                        FALSE))
     {
       g_assert_not_reached ();
     }
 
-  g_object_unref (object);
+out:
+  if (G_VALUE_TYPE (&expr_value) != G_TYPE_INVALID)
+    g_value_unset (&expr_value);
 }
 
 static void
@@ -2191,6 +2220,10 @@ gtk_expression_watch_is_watching (GtkExpressionWatch *watch)
 }
 
 static void
+gtk_expression_watch_unwatch_internal (GtkExpressionWatch *watch,
+                                       gboolean            notify);
+
+static void
 gtk_expression_watch_this_cb (gpointer data,
                               GObject *this)
 {
@@ -2200,10 +2233,7 @@ gtk_expression_watch_this_cb (gpointer data,
   if (watch != NULL)
     {
       g_weak_ref_set (&watch->this_wr, NULL);
-
-      watch->notify (watch->user_data);
-
-      gtk_expression_watch_unwatch (watch);
+      gtk_expression_watch_unwatch_internal (watch, TRUE);
     }
 
   weak_ref_guard_unref (guard);
@@ -2320,6 +2350,41 @@ gtk_expression_watch_unref (GtkExpressionWatch *watch)
   g_atomic_rc_box_release_full (watch, gtk_expression_watch_finalize);
 }
 
+static void
+gtk_expression_watch_unwatch_internal (GtkExpressionWatch *watch,
+                                       gboolean            notify)
+{
+  GObject *this;
+  GtkExpression *expression;
+
+  if (!gtk_expression_watch_is_watching (watch))
+    return;
+
+  expression = g_steal_pointer (&watch->expression);
+  gtk_expression_subwatch_finish (expression, (GtkExpressionSubWatch *) watch->sub);
+
+  this = g_weak_ref_get (&watch->this_wr);
+
+  if (this)
+    {
+      g_object_weak_unref (this, gtk_expression_watch_this_cb, watch->guard);
+      weak_ref_guard_unref (watch->guard);
+      g_weak_ref_set (&watch->this_wr, NULL);
+    }
+
+  if (notify)
+    watch->notify (watch->user_data);
+
+  if (watch->user_destroy)
+    watch->user_destroy (watch->user_data);
+
+  g_clear_object (&this);
+
+  gtk_expression_unref (expression);
+
+  gtk_expression_watch_unref (watch);
+}
+
 /**
  * gtk_expression_watch_unwatch:
  * @watch: (transfer none): watch to release
@@ -2332,30 +2397,7 @@ gtk_expression_watch_unref (GtkExpressionWatch *watch)
 void
 gtk_expression_watch_unwatch (GtkExpressionWatch *watch)
 {
-  GObject *this;
-
-  if (!gtk_expression_watch_is_watching (watch))
-    return;
-
-  gtk_expression_subwatch_finish (watch->expression, (GtkExpressionSubWatch *) watch->sub);
-
-  this = g_weak_ref_get (&watch->this_wr);
-
-  if (this)
-    {
-      g_object_weak_unref (this, gtk_expression_watch_this_cb, watch->guard);
-      weak_ref_guard_unref (watch->guard);
-      g_weak_ref_set (&watch->this_wr, NULL);
-    }
-
-  if (watch->user_destroy)
-    watch->user_destroy (watch->user_data);
-
-  g_clear_object (&this);
-
-  g_clear_pointer (&watch->expression, gtk_expression_unref);
-
-  gtk_expression_watch_unref (watch);
+  gtk_expression_watch_unwatch_internal (watch, FALSE);
 }
 
 /**

@@ -231,8 +231,16 @@ Type(
     pointer = True,
     var_type = VarType.FLOAT,
     size = 4,
-    struct_init = '{0}gdk_color_to_float ({2}, acs, {1}{3});\n'
-                  '{0}{1}{3}[3] *= pass->opacity;'
+    # Vertex data may be write-combined. Do color conversion and opacity
+    # calculations in local memory so we never read back from the buffer.
+    struct_init = '{0}{{\n'
+                  '{0}  float {3}_values[4];\n'
+                  '{0}  gdk_color_to_float ({2}, acs, {3}_values);\n'
+                  '{0}  {1}{3}[0] = {3}_values[0];\n'
+                  '{0}  {1}{3}[1] = {3}_values[1];\n'
+                  '{0}  {1}{3}[2] = {3}_values[2];\n'
+                  '{0}  {1}{3}[3] = {3}_values[3] * pass->opacity;\n'
+                  '{0}}}'
 ),
 ]
 
@@ -269,6 +277,12 @@ VariationType(
 ),
 VariationType(
     type = 'GskRepeat',
+    bits = 4,
+    glsl_string = '((GSK_VARIATION >> {0}u) & 15u)',
+    c_flag = '(({0} & 0xF) << {1})'
+),
+VariationType(
+    type = 'GskQuadKernel',
     bits = 4,
     glsl_string = '((GSK_VARIATION >> {0}u) & 15u)',
     c_flag = '(({0} & 0xF) << {1})'
@@ -545,6 +559,7 @@ def print_c_invocation (file, n_attributes, attributes, prototype_only):
         print (f'''                           0,''')
     print (f'''                           gsk_gpu_clip_get_shader_clip (&pass->clip, &pass->offset, bounds),''')
     print (f'''                           pass->clip_mask,''')
+    print (f'''                           pass->clip_mask_sampler,''')
     if file.n_textures > 0:
         print (f'''                           (GskGpuImage *[{file.n_textures}]) {{ {', '.join (map (lambda x: 'image' + str(x), range(1, file.n_textures + 1)))} }},
                            (GskGpuSampler[{file.n_textures}]) {{ {', '.join (map (lambda x: 'sampler' + str(x), range(1, file.n_textures + 1)))} }},''')

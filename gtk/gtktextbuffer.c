@@ -3972,6 +3972,8 @@ gtk_text_buffer_add_selection_clipboard (GtkTextBuffer *buffer,
   if (selection_clipboard)
     {
       selection_clipboard->ref_count++;
+      if (G_UNLIKELY (selection_clipboard->ref_count == 0))
+        g_error ("refcount overflow");
     }
   else
     {
@@ -4525,6 +4527,8 @@ _gtk_text_buffer_get_line_log_attrs (GtkTextBuffer     *buffer,
            _gtk_text_btree_get_chars_changed_stamp (get_btree (buffer)))
     {
       clear_log_attr_cache (priv->log_attr_cache);
+      priv->log_attr_cache->chars_changed_stamp =
+        _gtk_text_btree_get_chars_changed_stamp (get_btree (buffer));
     }
 
   cache = priv->log_attr_cache;

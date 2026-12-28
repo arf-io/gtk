@@ -23,9 +23,9 @@ gtk_private_sources = files([
   'gtkaccessibleattributeset.c',
   'gtkaccessiblevaluestatic.c',
   'gtkactionhelper.c',
-  'gtkactionmuxer.c',
-  'gtkactionobservable.c',
-  'gtkactionobserver.c',
+  'gtkactionkey.c',
+  'gtkactionsnapshot.c',
+  'gtkactiontree.c',
   'gtkallocatedbitmask.c',
   'gtkapplicationaccels.c',
   'gtkapplicationimpl.c',
@@ -110,6 +110,9 @@ gtk_private_sources = files([
   'gtkcssvariableset.c',
   'gtkcsswidgetnode.c',
   'gtkdrop.c',
+  'gtkemojidata.c',
+  'gtkemojiitem.c',
+  'gtkevents.c',
   'gtkfilechooserentry.c',
   'gtkfilechoosererrorstack.c',
   'gtkfilechoosernativeportal.c',
@@ -163,6 +166,7 @@ gtk_public_sources = files([
   'gtkaboutdialog.c',
   'gtkaccelgroup.c',
   'gtkaccessible.c',
+  'gtkaccessiblechildindex.c',
   'gtkaccessiblerange.c',
   'gtkaccessiblehypertext.c',
   'gtkaccessibletext.c',
@@ -171,6 +175,7 @@ gtk_public_sources = files([
   'gtkactionbar.c',
   'gtkadjustment.c',
   'gtkalertdialog.c',
+  'gtkallocationdetails.c',
   'gtkapplication.c',
   'gtkapplicationwindow.c',
   'gtkaspectframe.c',
@@ -278,6 +283,7 @@ gtk_public_sources = files([
   'gtkimcontextsimple.c',
   'gtkimmodule.c',
   'gtkimmulticontext.c',
+  'gtkinit.c',
   'gtkinscription.c',
   'gtklabel.c',
   'gtklayoutchild.c',
@@ -439,10 +445,12 @@ gtk_public_headers = files([
   'gtkactionbar.h',
   'gtkadjustment.h',
   'gtkalertdialog.h',
+  'gtkallocationdetails.h',
   'gtkapplication.h',
   'gtkapplicationwindow.h',
   'gtkaspectframe.h',
   'gtkatcontext.h',
+  'gtkinit.h',
   'gtkbinlayout.h',
   'gtkbitset.h',
   'gtkbookmarklist.h',
@@ -742,15 +750,7 @@ gtk_gresources_xml = configure_file(output: 'gtk.gresources.xml',
 theme_deps = []
 # For git checkouts, but not for tarballs...
 if not fs.exists('theme/Default/Default-light.css')
-  # ... build the theme files
-  sassc = find_program('sassc', native: true)
-  sassc_opts = [ '-a', '-M', '-t', 'compact' ]
-
   subdir('theme/Default')
-
-  theme_deps += [
-    default_theme_deps,
-  ]
 endif
 
 gtkresources = gnome.compile_resources('gtkresources',

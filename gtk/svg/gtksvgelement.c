@@ -43,9 +43,12 @@
 #include "gtksvgclipprivate.h"
 #include "gtksvgmaskprivate.h"
 #include "gtksvgfilterprivate.h"
+#include "gtksvgrendererprivate.h"
+#include "gtksvgtextprivate.h"
 #include "gtkmain.h"
 #include "gsk/gskpathprivate.h"
 #include "gsk/gskrectprivate.h"
+#include "gsk/gskroundedrectprivate.h"
 
 #define CLONE_LIMIT 15000
 
@@ -70,7 +73,7 @@ svg_element_changed (SvgElement *self,
   g_signal_emit (self, changed_signal, 0, attr);
 }
 
-static GParamSpec *svg_element_prop[NUM_PROPERTIES];
+static GParamSpec *svg_element_prop[SVG_ELEMENT_NUM_PROPERTIES];
 
 G_DEFINE_TYPE (SvgElement, svg_element, G_TYPE_OBJECT)
 
@@ -203,7 +206,7 @@ text_node_clear (TextNode *self)
       // shape node not owned
       break;
     case TEXT_NODE_CHARACTERS:
-      g_clear_pointer (&self->characters.chunks, g_array_unref);
+      g_clear_pointer (&self->characters.layouts, g_array_unref);
       g_free (self->characters.text);
       break;
     default:
@@ -212,7 +215,7 @@ text_node_clear (TextNode *self)
 }
 
 void
-text_chunk_clear (TextChunk *self)
+text_layout_clear (TextLayout *self)
 {
   g_clear_object (&self->layout);
 }
@@ -317,7 +320,7 @@ svg_element_setup (SvgElement     *element,
   if (svg_element_type_is_filter (type))
     element->filters = g_ptr_array_new_with_free_func ((GDestroyNotify) g_object_unref);
 
-  if (svg_element_type_is_text (type))
+  if (svg_element_type_is_text (type) || type == SVG_ELEMENT_LINK)
     element->text = array_new_with_clear_func (sizeof (TextNode), (GDestroyNotify) text_node_clear);
 
   if (svg_element_type_is_path (type))
@@ -421,6 +424,8 @@ resolve_rx (SvgElement            *element,
     values = element->current;
   else
     values = element->base;
+
+  *rx = *ry = 0;
 
   if (element->type == SVG_ELEMENT_ELLIPSE)
     {
@@ -788,6 +793,7 @@ svg_element_get_path (SvgElement            *element,
           double width = svg_value_is_auto (values[SVG_PROPERTY_WIDTH]) ? 0 : svg_number_get (values[SVG_PROPERTY_WIDTH], viewport->size.width);
           double height = svg_value_is_auto (values[SVG_PROPERTY_HEIGHT]) ? 0 : svg_number_get (values[SVG_PROPERTY_HEIGHT],viewport->size.height);
           double rx, ry;
+
           resolve_rx (element, viewport, current, &rx, &ry);
           if (rx == 0 || ry == 0)
             gsk_path_builder_add_rect (builder, &GRAPHENE_RECT_INIT (x, y, width, height));
@@ -840,7 +846,7 @@ svg_element_get_path (SvgElement            *element,
     case SVG_ELEMENT_PATTERN:
     case SVG_ELEMENT_MARKER:
     case SVG_ELEMENT_TEXT:
-    case SVG_ELEMENT_TSPAN:
+    case SVG_ELEMENT_TEXT_SPAN:
     case SVG_ELEMENT_SVG:
     case SVG_ELEMENT_IMAGE:
     case SVG_ELEMENT_FILTER:
@@ -942,7 +948,7 @@ svg_element_get_current_path (SvgElement            *element,
         case SVG_ELEMENT_PATTERN:
         case SVG_ELEMENT_MARKER:
         case SVG_ELEMENT_TEXT:
-        case SVG_ELEMENT_TSPAN:
+        case SVG_ELEMENT_TEXT_SPAN:
         case SVG_ELEMENT_SVG:
         case SVG_ELEMENT_IMAGE:
         case SVG_ELEMENT_FILTER:
@@ -1015,7 +1021,7 @@ svg_element_get_current_path (SvgElement            *element,
         case SVG_ELEMENT_PATTERN:
         case SVG_ELEMENT_MARKER:
         case SVG_ELEMENT_TEXT:
-        case SVG_ELEMENT_TSPAN:
+        case SVG_ELEMENT_TEXT_SPAN:
         case SVG_ELEMENT_SVG:
         case SVG_ELEMENT_IMAGE:
         case SVG_ELEMENT_FILTER:
@@ -1046,6 +1052,69 @@ svg_element_get_current_measure (SvgElement            *element,
 }
 
 gboolean
+svg_element_get_current_rect (SvgElement            *element,
+                              const graphene_rect_t *viewport,
+                              GskRoundedRect        *rect)
+{
+  SvgValue **values;
+
+  values = element->current;
+
+  if (element->type == SVG_ELEMENT_RECT)
+    {
+      if (svg_value_is_set (values[SVG_PROPERTY_X]) &&
+          svg_value_is_set (values[SVG_PROPERTY_Y]) &&
+          svg_value_is_set (values[SVG_PROPERTY_WIDTH]) &&
+          svg_value_is_set (values[SVG_PROPERTY_HEIGHT]) &&
+          svg_value_is_set (values[SVG_PROPERTY_RX]) &&
+          svg_value_is_set (values[SVG_PROPERTY_RY]))
+        {
+          double x = svg_number_get (values[SVG_PROPERTY_X], viewport->size.width);
+          double y = svg_number_get (values[SVG_PROPERTY_Y], viewport->size.height);
+          double width = svg_value_is_auto (values[SVG_PROPERTY_WIDTH]) ? 0 : svg_number_get (values[SVG_PROPERTY_WIDTH], viewport->size.width);
+          double height = svg_value_is_auto (values[SVG_PROPERTY_HEIGHT]) ? 0 : svg_number_get (values[SVG_PROPERTY_HEIGHT],viewport->size.height);
+          double rx, ry;
+
+          resolve_rx (element, viewport, TRUE, &rx, &ry);
+          gsk_rounded_rect_init_uniform (rect, x, y, width, height, rx, ry);
+          return TRUE;
+        }
+    }
+  else if (element->type == SVG_ELEMENT_CIRCLE)
+    {
+      if (svg_value_is_set (values[SVG_PROPERTY_CX]) &&
+          svg_value_is_set (values[SVG_PROPERTY_CY]) &&
+          svg_value_is_set (values[SVG_PROPERTY_R]))
+        {
+          double cx = svg_number_get (values[SVG_PROPERTY_CX], viewport->size.width);
+          double cy = svg_number_get (values[SVG_PROPERTY_CY], viewport->size.height);
+          double r = svg_number_get (values[SVG_PROPERTY_R], normalized_diagonal (viewport));
+
+          gsk_rounded_rect_init_from_ellipse (rect, cx, cy, r, r);
+          return TRUE;
+        }
+    }
+  else if (element->type == SVG_ELEMENT_ELLIPSE)
+    {
+      if (svg_value_is_set (values[SVG_PROPERTY_CX]) &&
+          svg_value_is_set (values[SVG_PROPERTY_CY]) &&
+          svg_value_is_set (values[SVG_PROPERTY_RX]) &&
+          svg_value_is_set (values[SVG_PROPERTY_RY]))
+        {
+          double cx = svg_number_get (values[SVG_PROPERTY_CX], viewport->size.width);
+          double cy = svg_number_get (values[SVG_PROPERTY_CY], viewport->size.height);
+          double rx, ry;
+
+          resolve_rx (element, viewport, TRUE, &rx, &ry);
+          gsk_rounded_rect_init_from_ellipse (rect, cx, cy, rx, ry);
+          return TRUE;
+        }
+    }
+
+  return FALSE;
+}
+
+gboolean
 svg_element_get_current_bounds (SvgElement            *element,
                                 const graphene_rect_t *viewport,
                                 GtkSvg                *svg,
@@ -1059,12 +1128,22 @@ svg_element_get_current_bounds (SvgElement            *element,
 
   switch (element->type)
     {
-    case SVG_ELEMENT_LINE:
-    case SVG_ELEMENT_POLYLINE:
-    case SVG_ELEMENT_POLYGON:
     case SVG_ELEMENT_RECT:
     case SVG_ELEMENT_CIRCLE:
     case SVG_ELEMENT_ELLIPSE:
+      if (!element->valid_bounds)
+        {
+          GskRoundedRect rect;
+          if (svg_element_get_current_rect (element, viewport, &rect))
+            {
+              element->bounds = rect.bounds;
+              element->valid_bounds = TRUE;
+            }
+        }
+      G_GNUC_FALLTHROUGH;
+    case SVG_ELEMENT_LINE:
+    case SVG_ELEMENT_POLYLINE:
+    case SVG_ELEMENT_POLYGON:
     case SVG_ELEMENT_PATH:
       if (!element->valid_bounds)
         {
@@ -1129,7 +1208,7 @@ svg_element_get_current_bounds (SvgElement            *element,
       ret = TRUE;
       break;
     case SVG_ELEMENT_TEXT:
-    case SVG_ELEMENT_TSPAN:
+    case SVG_ELEMENT_TEXT_SPAN:
       {
         SvgElement *elt = element;
         while (svg_element_get_element_type (elt) != SVG_ELEMENT_TEXT)
@@ -1318,7 +1397,7 @@ svg_element_get_current_stroke_bounds (SvgElement            *element,
       ret = TRUE;
       break;
     case SVG_ELEMENT_TEXT:
-    case SVG_ELEMENT_TSPAN:
+    case SVG_ELEMENT_TEXT_SPAN:
       if (!element->valid_bounds)
         g_critical ("No valid bounds for text");
       graphene_rect_init_from_rect (&b, &element->bounds);
@@ -1381,7 +1460,6 @@ svg_element_insert_after (SvgElement *element,
                           SvgElement *child,
                           SvgElement *sibling)
 {
-  g_assert (svg_element_type_is_container (element->type) || element->type == SVG_ELEMENT_USE);
   g_assert (sibling == NULL || sibling->parent == element);
 
   child->parent = element;
@@ -1415,25 +1493,13 @@ svg_element_insert_after (SvgElement *element,
                              child->css_node,
                              sibling ? sibling->css_node : NULL);
 
-  if (child->type == SVG_ELEMENT_TSPAN)
+  if (svg_element_holds_text_content (element))
     {
-      SvgElement *text_parent = NULL;
-
-      if (svg_element_type_is_text (element->type))
-        text_parent = element;
-      else if (element->parent &&
-               element->type == SVG_ELEMENT_LINK &&
-               svg_element_type_is_text (element->parent->type))
-        text_parent = element->parent;
-
-      if (text_parent)
-        {
-          TextNode node = {
-            .type = TEXT_NODE_SHAPE,
-            .shape = { .shape = child }
-          };
-          g_array_append_val (text_parent->text, node);
-        }
+      TextNode node = {
+        .type = TEXT_NODE_SHAPE,
+        .shape = { .shape = child }
+      };
+      g_array_append_val (element->text, node);
     }
 
   /* for lack of a better approach, assume the new shape has no deps */
@@ -2994,7 +3060,7 @@ svg_element_clone (SvgElement        *element,
             case TEXT_NODE_CHARACTERS:
               tn.type = TEXT_NODE_CHARACTERS;
               tn.characters.text = g_strdup (t->characters.text);
-              tn.characters.chunks = NULL;
+              tn.characters.layouts = NULL;
               break;
             case TEXT_NODE_SHAPE:
               tn.type = TEXT_NODE_SHAPE;
@@ -3425,4 +3491,41 @@ svg_element_observe_color_stops (SvgElement *element)
                                                            svg_element_color_stop_observer_destroyed);
 
   return G_LIST_MODEL (element->color_stop_observer);
+}
+
+gboolean
+svg_element_holds_text_content (SvgElement *element)
+{
+  return svg_element_type_is_text (element->type) ||
+         (element->type == SVG_ELEMENT_LINK &&
+          svg_element_type_is_text (element->parent->type));
+}
+
+void
+svg_element_add_text_content (SvgElement *element,
+                              const char *text,
+                              size_t      len)
+{
+  TextNode node;
+
+  g_assert (element->text != NULL);
+
+  if (element->text->len > 0)
+    {
+      TextNode *last = &g_array_index (element->text, TextNode, element->text->len - 1);
+      if (last->type == TEXT_NODE_CHARACTERS)
+        {
+          GString *s = g_string_new (last->characters.text);
+          g_string_append_len (s, text, len);
+          g_free (last->characters.text);
+          last->characters.text = g_string_free (s, FALSE);
+          return;
+        }
+    }
+
+  node.type = TEXT_NODE_CHARACTERS;
+  node.characters.text = g_strndup (text, len);
+  node.characters.layouts = NULL;
+
+  g_array_append_val (element->text, node);
 }

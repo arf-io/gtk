@@ -28,7 +28,8 @@
 
 #include "gtkaccelgroupprivate.h"
 #include "gtkaccessibleprivate.h"
-#include "gtkactionobserverprivate.h"
+#include "gtkactiontreeprivate.h"
+#include "gtkallocationdetailsprivate.h"
 #include "gtkapplicationprivate.h"
 #include "gtkbuildable.h"
 #include "gtkbuilderprivate.h"
@@ -51,6 +52,7 @@
 #include "gtkrenderbackgroundprivate.h"
 #include "gtkrenderborderprivate.h"
 #include "gtkrootprivate.h"
+#include "gtkaccessiblechildindexprivate.h"
 #include "gtknativeprivate.h"
 #include "gtkscrollable.h"
 #include "gtksettingsprivate.h"
@@ -754,6 +756,10 @@ gtk_widget_base_class_init (gpointer g_class)
 
   priv->template = NULL;
 
+  if (priv->actions != NULL)
+    priv->actions = g_ptr_array_copy (priv->actions, NULL, NULL);
+  priv->action_index = NULL;
+
   if (priv->shortcuts == NULL)
     {
       priv->shortcuts = g_list_store_new (GTK_TYPE_SHORTCUT);
@@ -814,6 +820,15 @@ gtk_widget_real_root (GtkWidget *widget)
 }
 
 static void
+gtk_widget_constructed (GObject *object)
+{
+  G_OBJECT_CLASS (gtk_widget_parent_class)->constructed (object);
+
+  if (GTK_WIDGET_GET_CLASS (object)->priv->actions)
+    _gtk_widget_get_action_node (GTK_WIDGET (object), TRUE);
+}
+
+static void
 gtk_widget_real_unroot (GtkWidget *widget)
 {
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
@@ -826,20 +841,6 @@ gtk_widget_real_unroot (GtkWidget *widget)
     }
 
   gtk_widget_forall (widget, (GtkCallback) gtk_widget_unroot, NULL);
-}
-
-static void
-gtk_widget_constructed (GObject *object)
-{
-  G_OBJECT_CLASS (gtk_widget_parent_class)->constructed (object);
-
-  if (GTK_WIDGET_GET_CLASS (object)->priv->actions)
-    {
-      GtkActionMuxer *muxer;
-
-      muxer = _gtk_widget_get_action_muxer (GTK_WIDGET (object), TRUE);
-      gtk_action_muxer_connect_class_actions (muxer);
-    }
 }
 
 static void
@@ -914,6 +915,8 @@ gtk_widget_set_accessible_role (GtkWidget         *self,
 
       if (priv->at_context != NULL)
         gtk_at_context_set_accessible_role (priv->at_context, role);
+
+      gtk_widget_update_accessible_child_index (self);
 
       g_object_notify_by_pspec (G_OBJECT (self), widget_props[PROP_ACCESSIBLE_ROLE]);
     }
@@ -1219,8 +1222,8 @@ gtk_widget_class_init (GtkWidgetClass *klass)
   quark_font_options = g_quark_from_static_string ("gtk-widget-font-options");
   quark_font_map = g_quark_from_static_string ("gtk-widget-font-map");
 
-  gobject_class->constructed = gtk_widget_constructed;
   gobject_class->dispose = gtk_widget_dispose;
+  gobject_class->constructed = gtk_widget_constructed;
   gobject_class->finalize = gtk_widget_finalize;
   gobject_class->set_property = gtk_widget_set_property;
   gobject_class->get_property = gtk_widget_get_property;
@@ -2619,7 +2622,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
   if (priv->surface_transform_data)
     add_parent_surface_transform_changed_listener (widget);
 
-  _gtk_widget_update_parent_muxer (widget);
+  _gtk_widget_update_action_tree (widget);
 
   if (priv->layout_manager)
     gtk_layout_manager_set_root (priv->layout_manager, priv->root);
@@ -2646,7 +2649,7 @@ gtk_widget_unroot (GtkWidget *widget)
       surface_transform_data->tracked_parent)
     remove_parent_surface_transform_changed_listener (widget);
 
-  _gtk_widget_update_parent_muxer (widget);
+  _gtk_widget_update_action_tree (widget);
 
   GTK_WIDGET_GET_CLASS (widget)->unroot (widget);
 
@@ -2750,6 +2753,7 @@ gtk_widget_unparent (GtkWidget *widget)
         priv->next_sibling->priv->prev_sibling = priv->prev_sibling;
     }
   old_prev_sibling = priv->prev_sibling;
+  gtk_widget_accessible_child_index_remove (old_parent, widget);
   priv->parent = NULL;
   priv->prev_sibling = NULL;
   priv->next_sibling = NULL;
@@ -2770,7 +2774,7 @@ gtk_widget_unparent (GtkWidget *widget)
   gtk_widget_unset_state_flags (widget, GTK_STATE_FLAG_BACKDROP);
   gtk_css_node_set_parent (priv->cssnode, NULL);
 
-  _gtk_widget_update_parent_muxer (widget);
+  _gtk_widget_update_action_tree (widget);
 
   if (old_parent->priv->children_observer)
     gtk_list_list_model_item_removed (old_parent->priv->children_observer, old_prev_sibling);
@@ -2878,6 +2882,7 @@ gtk_widget_real_show (GtkWidget *widget)
   g_return_if_fail (!_gtk_widget_get_visible (widget));
 
   priv->visible = TRUE;
+  gtk_widget_update_accessible_child_index (widget);
 
   if (priv->parent &&
       _gtk_widget_get_mapped (priv->parent) &&
@@ -2947,11 +2952,14 @@ gtk_widget_real_hide (GtkWidget *widget)
   g_return_if_fail (_gtk_widget_get_visible (widget));
 
   priv->visible = FALSE;
+  gtk_widget_update_accessible_child_index (widget);
 
   if (_gtk_widget_get_mapped (widget))
     gtk_widget_unmap (widget);
 
   g_clear_pointer (&priv->allocated_transform, gsk_transform_unref);
+  priv->allocated_x = 0;
+  priv->allocated_y = 0;
   priv->allocated_width = 0;
   priv->allocated_height = 0;
   priv->allocated_baseline = 0;
@@ -3872,43 +3880,6 @@ get_box_padding (GtkCssStyle *style,
   border->right = get_number (style->size->padding_right);
 }
 
-/**
- * gtk_widget_size_allocate:
- * @widget: a widget
- * @allocation: position and size to be allocated to @widget
- * @baseline: the baseline of the child, or -1
- *
- * Allocates widget with a transformation that translates the origin to
- * the position in @allocation.
- *
- * The given allocation must be large enough for the widget's minimum
- * size, as well as at least 0×0 in size. See [method@Gtk.Widget.measure]
- * for querying a minimum size.
- *
- * This function is only used by widget implementations to allocate a size
- * for their direct children.
- *
- * This is a simple form of [method@Gtk.Widget.allocate].
- */
-void
-gtk_widget_size_allocate (GtkWidget           *widget,
-                          const GtkAllocation *allocation,
-                          int                  baseline)
-{
-  GskTransform *transform;
-
-  if (allocation->x || allocation->y)
-    transform = gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (allocation->x, allocation->y));
-  else
-    transform = NULL;
-
-  gtk_widget_allocate (widget,
-                       allocation->width,
-                       allocation->height,
-                       baseline,
-                       transform);
-}
-
 /* translate initial/final into start/end */
 static GtkAlign
 effective_align (GtkAlign         align,
@@ -4155,33 +4126,13 @@ gtk_widget_ensure_allocate_on_children (GtkWidget *widget)
     }
 }
 
-/**
- * gtk_widget_allocate:
- * @widget: a widget
- * @width: new width
- * @height: new height
- * @baseline: new baseline, or -1
- * @transform: (transfer full) (nullable): transformation to be applied
- *
- * Assigns size, position, (optionally) a baseline and transform
- * to a child widget.
- *
- * The given allocation must be large enough for the widget's minimum
- * size, as well as at least 0×0 in size. See [method@Gtk.Widget.measure]
- * for querying a minimum size.
- *
- * This function is only used by widget implementations to allocate a size
- * for their direct children.
- *
- * For a version that does not take a transform, see
- * [method@Gtk.Widget.size_allocate].
- */
-void
-gtk_widget_allocate (GtkWidget    *widget,
-                     int           width,
-                     int           height,
-                     int           baseline,
-                     GskTransform *transform)
+static void
+gtk_widget_allocate_internal (GtkWidget                  *widget,
+                              int                         x,
+                              int                         y,
+                              int                         width,
+                              int                         height,
+                              const GtkAllocationDetails *details)
 {
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
   GdkRectangle adjusted;
@@ -4191,18 +4142,13 @@ gtk_widget_allocate (GtkWidget    *widget,
   gboolean transform_changed;
   GtkCssStyle *style;
   GtkBorder margin, border, padding;
-  GskTransform *css_transform;
-
-  g_return_if_fail (GTK_IS_WIDGET (widget));
-  g_return_if_fail (baseline >= -1);
+  GskTransform *transform, *css_transform;
+  int baseline;
 
   gtk_widget_push_verify_invariants (widget);
 
   if (!priv->visible && !GTK_IS_ROOT (widget))
-    {
-      gsk_transform_unref (transform);
-      goto out;
-    }
+    goto out;
 
 #ifdef G_ENABLE_CONSISTENCY_CHECKS
   {
@@ -4266,24 +4212,29 @@ gtk_widget_allocate (GtkWidget    *widget,
   /* Preserve request/allocate ordering */
   priv->alloc_needed = FALSE;
 
-  baseline_changed = priv->allocated_baseline != baseline;
-  transform_changed = !gsk_transform_equal (priv->allocated_transform, transform);
+  baseline_changed = priv->allocated_baseline != details->baseline;
+  transform_changed = priv->allocated_x != x || priv->allocated_y != y ||
+                      !gsk_transform_equal (priv->allocated_transform, details->transform);
 
   gsk_transform_unref (priv->allocated_transform);
-  priv->allocated_transform = gsk_transform_ref (transform);
+  priv->allocated_transform = gsk_transform_ref (details->transform);
+  priv->allocated_x = x;
+  priv->allocated_y = y;
   priv->allocated_width = width;
   priv->allocated_height = height;
-  priv->allocated_baseline = baseline;
+  priv->allocated_baseline = details->baseline;
 
   if (_gtk_widget_get_direction (widget) == GTK_TEXT_DIR_LTR)
-    adjusted.x = priv->margin.left;
+    adjusted.x = x + priv->margin.left;
   else
-    adjusted.x = priv->margin.right;
-  adjusted.y = priv->margin.top;
+    adjusted.x = x + priv->margin.right;
+  adjusted.y = y + priv->margin.top;
   adjusted.width = width - priv->margin.left - priv->margin.right;
   adjusted.height = height - priv->margin.top - priv->margin.bottom;
-  if (baseline >= 0)
-    baseline -= priv->margin.top;
+  if (details->baseline >= 0)
+    baseline = details->baseline - priv->margin.top;
+  else
+    baseline = -1;
 
   gtk_widget_adjust_size_allocation (widget, &adjusted, &baseline);
 
@@ -4303,13 +4254,14 @@ gtk_widget_allocate (GtkWidget    *widget,
   get_box_border (style, &border);
   get_box_padding (style, &padding);
 
-  /* Apply CSS transformation */
   adjusted.x += margin.left;
   adjusted.y += margin.top;
   adjusted.width -= margin.left + margin.right;
   adjusted.height -= margin.top + margin.bottom;
-  css_transform = gtk_css_transform_value_get_transform (style->other->transform);
 
+  transform = gsk_transform_ref (details->transform);
+
+  css_transform = gtk_css_transform_value_get_transform (style->other->transform);
   if (css_transform)
     {
       double origin_x, origin_y;
@@ -4366,14 +4318,14 @@ gtk_widget_allocate (GtkWidget    *widget,
           gtk_layout_manager_allocate (priv->layout_manager, widget,
                                        priv->width,
                                        priv->height,
-                                       baseline);
+                                       priv->baseline);
         }
       else
         {
           GTK_WIDGET_GET_CLASS (widget)->size_allocate (widget,
                                                         priv->width,
                                                         priv->height,
-                                                        baseline);
+                                                        priv->baseline);
         }
 
       /* Size allocation is god... after consulting god, no further requests or allocations are needed */
@@ -4401,6 +4353,128 @@ gtk_widget_allocate (GtkWidget    *widget,
 
 out:
   gtk_widget_pop_verify_invariants (widget);
+}
+
+/**
+ * gtk_widget_allocate:
+ * @widget: a widget
+ * @width: new width
+ * @height: new height
+ * @baseline: new baseline, or -1
+ * @transform: (transfer full) (nullable): transformation to be applied
+ *
+ * Assigns size, position, (optionally) a baseline and transform
+ * to a child widget.
+ *
+ * The given allocation must be large enough for the widget's minimum
+ * size, as well as at least 0×0 in size. See [method@Gtk.Widget.measure]
+ * for querying a minimum size.
+ *
+ * This function is only used by widget implementations to allocate a size
+ * for their direct children.
+ *
+ * For a version that does not take a transform, see
+ * [method@Gtk.Widget.size_allocate].
+ */
+void
+gtk_widget_allocate (GtkWidget    *widget,
+                     int           width,
+                     int           height,
+                     int           baseline,
+                     GskTransform *transform)
+{
+  GtkAllocationDetails details = GTK_ALLOCATION_DETAILS_INIT;
+
+  g_return_if_fail (GTK_IS_WIDGET (widget));
+  g_return_if_fail (baseline >= -1);
+
+  details.baseline = baseline;
+  details.transform = g_steal_pointer (&transform);
+
+  gtk_widget_allocate_internal (widget, 0, 0, width, height, &details);
+
+  gtk_allocation_details_clear (&details);
+}
+
+/**
+ * gtk_widget_allocate_detailed:
+ * @widget: a widget
+ * @x: new x coordinate
+ * @y: new y coordinate
+ * @width: new width
+ * @height: new height
+ * @details: (nullable): details of the allocation
+ *
+ * Assigns size, position, and further details to a child widget.
+ *
+ * The given allocation must be large enough for the widget's minimum
+ * size, as well as at least 0×0 in size. See [method@Gtk.Widget.measure]
+ * for querying a minimum size.
+ *
+ * The transform given by the details is applied first, before
+ * the `x`, `y`, `width` and `height` arguments are considered.
+ *
+ * This function is only used by widget implementations to allocate a size
+ * for their direct children.
+ *
+ * Since: 4.26
+ */
+void
+gtk_widget_allocate_detailed (GtkWidget                  *widget,
+                              int                         x,
+                              int                         y,
+                              int                         width,
+                              int                         height,
+                              const GtkAllocationDetails *details)
+{
+  GtkAllocationDetails default_details = GTK_ALLOCATION_DETAILS_INIT;
+
+  g_return_if_fail (GTK_IS_WIDGET (widget));
+
+  if (details == NULL)
+    details = &default_details;
+
+  gtk_widget_allocate_internal (widget, x, y, width, height, details);
+}
+
+/**
+ * gtk_widget_size_allocate:
+ * @widget: a widget
+ * @allocation: position and size to be allocated to @widget
+ * @baseline: the baseline of the child, or -1
+ *
+ * Allocates widget with a transformation that translates the origin to
+ * the position in @allocation.
+ *
+ * The given allocation must be large enough for the widget's minimum
+ * size, as well as at least 0×0 in size. See [method@Gtk.Widget.measure]
+ * for querying a minimum size.
+ *
+ * This function is only used by widget implementations to allocate a size
+ * for their direct children.
+ *
+ * This is a simple form of [method@Gtk.Widget.allocate].
+ */
+void
+gtk_widget_size_allocate (GtkWidget           *widget,
+                          const GtkAllocation *allocation,
+                          int                  baseline)
+{
+  GtkAllocationDetails details = GTK_ALLOCATION_DETAILS_INIT;
+
+  g_return_if_fail (GTK_IS_WIDGET (widget));
+  g_return_if_fail (baseline >= -1);
+
+  details.baseline = baseline;
+
+  gtk_widget_allocate_internal (widget,
+                                allocation->x,
+                                allocation->y,
+                                allocation->width,
+                                allocation->height,
+                                &details);
+
+  gtk_allocation_details_clear (&details);
 }
 
 /**
@@ -5875,7 +5949,7 @@ _gtk_widget_set_has_grab (GtkWidget *widget,
  * Setting a name allows you to refer to the widget from a
  * CSS file. You can apply a style to widgets with a particular name
  * in the CSS file. See the documentation for the CSS syntax (on the
- * same page as the docs for [class@Gtk.StyleContext].
+ * same page as the docs for [class@Gtk.StyleContext]).
  *
  * Note that the CSS syntax has certain special characters to delimit
  * and represent elements in a selector (period, #, >, *...), so using
@@ -6071,6 +6145,7 @@ _gtk_widget_set_visible_flag (GtkWidget *widget,
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
 
   priv->visible = visible;
+  gtk_widget_update_accessible_child_index (widget);
 
   if (!visible)
     {
@@ -6399,6 +6474,8 @@ gtk_widget_reposition_after (GtkWidget *widget,
         parent->priv->last_child = widget;
     }
 
+  gtk_widget_accessible_child_index_reposition (parent, widget, previous_sibling);
+
   parent_flags = _gtk_widget_get_state_flags (parent);
 
   /* Merge both old state and current parent state,
@@ -6411,7 +6488,7 @@ gtk_widget_reposition_after (GtkWidget *widget,
                              priv->cssnode,
                              previous_sibling ? previous_sibling->priv->cssnode : NULL);
 
-  _gtk_widget_update_parent_muxer (widget);
+  _gtk_widget_update_action_tree (widget);
 
   if (parent->priv->root && priv->root == NULL)
     gtk_widget_root (widget);
@@ -7735,8 +7812,7 @@ gtk_widget_dispose (GObject *object)
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
   GSList *sizegroups;
 
-  if (priv->muxer != NULL)
-    g_object_run_dispose (G_OBJECT (priv->muxer));
+  _gtk_widget_remove_action_node (widget);
 
   if (priv->children_observer)
     gtk_list_list_model_clear (priv->children_observer);
@@ -7773,6 +7849,8 @@ gtk_widget_dispose (GObject *object)
       gtk_widget_real_destroy (widget);
     }
 
+  gtk_widget_clear_accessible_child_index (widget);
+
   sizegroups = _gtk_widget_get_sizegroups (widget);
   while (sizegroups)
     {
@@ -7788,8 +7866,6 @@ gtk_widget_dispose (GObject *object)
       gtk_at_context_unrealize (priv->at_context);
       g_clear_object (&priv->at_context);
     }
-
-  g_clear_object (&priv->muxer);
 
   G_OBJECT_CLASS (gtk_widget_parent_class)->dispose (object);
 }
@@ -8886,7 +8962,7 @@ gtk_widget_accessible_get_platform_state (GtkAccessible              *self,
     }
 }
 
-static GtkAccessible *
+GtkAccessible *
 gtk_widget_accessible_get_accessible_parent (GtkAccessible *self)
 {
   GtkWidget *parent = _gtk_widget_get_parent (GTK_WIDGET (self));
@@ -8897,7 +8973,7 @@ gtk_widget_accessible_get_accessible_parent (GtkAccessible *self)
   return GTK_ACCESSIBLE (g_object_ref (parent));
 }
 
-static GtkAccessible *
+GtkAccessible *
 gtk_widget_accessible_get_next_accessible_sibling (GtkAccessible *self)
 {
   GtkWidget *sibling = _gtk_widget_get_next_sibling (GTK_WIDGET (self));
@@ -8908,7 +8984,7 @@ gtk_widget_accessible_get_next_accessible_sibling (GtkAccessible *self)
   return GTK_ACCESSIBLE (g_object_ref (sibling));
 }
 
-static GtkAccessible *
+GtkAccessible *
 gtk_widget_accessible_get_first_accessible_child (GtkAccessible *self)
 {
   GtkWidget *child = _gtk_widget_get_first_child (GTK_WIDGET (self));
@@ -11112,11 +11188,19 @@ gtk_widget_ensure_allocate (GtkWidget *widget)
    */
   if (priv->alloc_needed)
     {
-      gtk_widget_allocate (widget,
-                           priv->allocated_width,
-                           priv->allocated_height,
-                           priv->allocated_baseline,
-                           gsk_transform_ref (priv->allocated_transform));
+      GtkAllocationDetails details = GTK_ALLOCATION_DETAILS_INIT;
+
+      details.baseline = priv->allocated_baseline;
+      details.transform = gsk_transform_ref (priv->allocated_transform);
+
+      gtk_widget_allocate_internal (widget,
+                                    priv->allocated_x,
+                                    priv->allocated_y,
+                                    priv->allocated_width,
+                                    priv->allocated_height,
+                                    &details);
+
+      gtk_allocation_details_clear (&details);
     }
   else
     {
@@ -11302,59 +11386,18 @@ G_GNUC_END_IGNORE_DEPRECATIONS
   return priv->context;
 }
 
-static GtkActionMuxer *
-gtk_widget_get_parent_muxer (GtkWidget *widget,
-                             gboolean   create)
-{
-  GtkWidget *parent;
-
-  if (GTK_IS_WINDOW (widget))
-    return gtk_application_get_parent_muxer_for_window ((GtkWindow *)widget);
-
-  parent = _gtk_widget_get_parent (widget);
-
-  if (parent)
-    return _gtk_widget_get_action_muxer (parent, create);
-
-  return NULL;
-}
-
 void
-_gtk_widget_update_parent_muxer (GtkWidget *widget)
+_gtk_widget_update_action_tree (GtkWidget *widget)
 {
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
   GtkWidget *child;
 
-  if (priv->muxer == NULL)
-    return;
-
-  gtk_action_muxer_set_parent (priv->muxer,
-                               gtk_widget_get_parent_muxer (widget, FALSE));
+  if (priv->action_node != NULL)
+    gtk_action_node_sync_parent (priv->action_node);
   for (child = gtk_widget_get_first_child (widget);
        child != NULL;
        child = gtk_widget_get_next_sibling (child))
-    _gtk_widget_update_parent_muxer (child);
-}
-
-GtkActionMuxer *
-_gtk_widget_get_action_muxer (GtkWidget *widget,
-                              gboolean   create)
-{
-  GtkWidgetClass *widget_class = GTK_WIDGET_GET_CLASS (widget);
-  GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
-
-  if (priv->muxer)
-    return priv->muxer;
-
-  if (create || widget_class->priv->actions)
-    {
-      priv->muxer = gtk_action_muxer_new (widget);
-      _gtk_widget_update_parent_muxer (widget);
-
-      return priv->muxer;
-    }
-  else
-    return gtk_widget_get_parent_muxer (widget, FALSE);
+    _gtk_widget_update_action_tree (child);
 }
 
 /**
@@ -11382,17 +11425,17 @@ gtk_widget_insert_action_group (GtkWidget    *widget,
                                 const char   *name,
                                 GActionGroup *group)
 {
-  GtkActionMuxer *muxer;
+  GtkActionNode *node;
 
   g_return_if_fail (GTK_IS_WIDGET (widget));
   g_return_if_fail (name != NULL);
 
-  muxer = _gtk_widget_get_action_muxer (widget, TRUE);
+  node = _gtk_widget_get_action_node (widget, TRUE);
 
   if (group)
-    gtk_action_muxer_insert (muxer, name, group);
+    gtk_action_node_insert_group (node, name, group);
   else
-    gtk_action_muxer_remove (muxer, name);
+    gtk_action_node_remove_group (node, name);
 }
 
 /****************************************************************
@@ -11919,13 +11962,19 @@ gtk_widget_activate_action_variant (GtkWidget  *widget,
                                     const char *name,
                                     GVariant   *args)
 {
-  GtkActionMuxer *muxer;
+  GtkActionNode *node;
+  GtkActionKey *key;
+  gboolean ret;
 
-  muxer = _gtk_widget_get_action_muxer (widget, FALSE);
-  if (muxer == NULL)
+  key = gtk_action_key_new (name);
+  if (key == NULL)
     return FALSE;
 
-  return gtk_action_muxer_activate_action (muxer, name, args);
+  node = _gtk_widget_get_action_node (widget, TRUE);
+  ret = gtk_action_node_activate (node, key, args);
+  gtk_action_key_unref (key);
+
+  return ret;
 }
 
 /**
@@ -13070,13 +13119,29 @@ gtk_widget_class_add_action (GtkWidgetClass  *widget_class,
                              GtkWidgetAction *action)
 {
   GtkWidgetClassPrivate *priv = widget_class->priv;
+  guint i;
 
   GTK_DEBUG (ACTIONS, "%sClass: Adding %s action",
                       g_type_name (G_TYPE_FROM_CLASS (widget_class)),
                       action->name);
 
-  action->next = priv->actions;
-  priv->actions = action;
+  if (priv->actions == NULL)
+    priv->actions = g_ptr_array_new ();
+
+  action->slot = priv->n_action_slots++;
+  g_ptr_array_insert (priv->actions, 0, action);
+
+  if (priv->action_index != NULL)
+    {
+      g_hash_table_remove_all (priv->action_index);
+      for (i = 0; i < priv->actions->len; i++)
+        {
+          GtkWidgetAction *iter = g_ptr_array_index (priv->actions, i);
+
+          if (!g_hash_table_contains (priv->action_index, iter->name))
+            g_hash_table_insert (priv->action_index, iter->name, iter);
+        }
+    }
 }
 
 /**
@@ -13228,12 +13293,12 @@ gtk_widget_action_set_enabled (GtkWidget  *widget,
                                const char *action_name,
                                gboolean    enabled)
 {
-  GtkActionMuxer *muxer;
+  GtkActionNode *node;
 
   g_return_if_fail (GTK_IS_WIDGET (widget));
 
-  muxer = _gtk_widget_get_action_muxer (widget, TRUE);
-  gtk_action_muxer_action_enabled_changed (muxer, action_name, enabled);
+  node = _gtk_widget_get_action_node (widget, TRUE);
+  gtk_action_node_set_class_action_enabled (node, action_name, enabled);
 }
 
 /**
@@ -13266,13 +13331,11 @@ gtk_widget_class_query_action (GtkWidgetClass      *widget_class,
                                const char         **property_name)
 {
   GtkWidgetClassPrivate *priv = widget_class->priv;
-  GtkWidgetAction *action = priv->actions;
+  GtkWidgetAction *action;
 
-  for (; index_ > 0 && action != NULL; index_--)
-    action = action->next;
-
-  if (action != NULL && index_ == 0)
+  if (priv->actions != NULL && index_ < priv->actions->len)
     {
+      action = g_ptr_array_index (priv->actions, index_);
       *owner = action->owner;
       *action_name = action->name;
       *parameter_type = action->parameter_type;

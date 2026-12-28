@@ -31,9 +31,11 @@
 
 #include "gsk/gskarithmeticnodeprivate.h"
 #include "gsk/gskbordernodeprivate.h"
+#include "gsk/gskblurnodeprivate.h"
 #include "gsk/gskclipnodeprivate.h"
 #include "gsk/gskcolormatrixnodeprivate.h"
 #include "gsk/gskcolornodeprivate.h"
+#include "gsk/gskcomponenttransfernodeprivate.h"
 #include "gsk/gskconicgradientnodeprivate.h"
 #include "gsk/gskdisplacementnodeprivate.h"
 #include "gsk/gskinsetshadownodeprivate.h"
@@ -110,18 +112,23 @@ struct _GtkSnapshotState {
       double             opacity;
     } opacity;
     struct {
-      double             radius;
+      graphene_size_t    sigma;
     } blur;
     struct {
+      graphene_rect_t clip;
       graphene_matrix_t matrix;
       graphene_vec4_t offset;
       GskRectSnap snap;
+      GdkColorState *color_state;
     } color_matrix;
     struct {
+      graphene_rect_t clip;
+      GdkColorState *color_state;
       GskComponentTransfer *red;
       GskComponentTransfer *green;
       GskComponentTransfer *blue;
       GskComponentTransfer *alpha;
+      GskRectSnap snap;
     } component_transfer;
     struct {
       graphene_rect_t bounds;
@@ -191,7 +198,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
       GskIsolation features;
     } isolation;
     struct {
-      graphene_rect_t bounds;
+      graphene_rect_t clip;
       GskRectSnap snap;
       GskRenderNode *displacement_node;
       GdkColorChannel channels[2];
@@ -200,7 +207,7 @@ G_GNUC_END_IGNORE_DEPRECATIONS
       graphene_point_t offset;
     } displacement;
     struct {
-      graphene_rect_t bounds;
+      graphene_rect_t clip;
       GskRectSnap snap;
       GskRenderNode *first_node;
       GdkColorState *color_state;
@@ -470,6 +477,99 @@ gtk_snapshot_state_should_autopop (const GtkSnapshotState *state)
   return state->collect_func == gtk_snapshot_collect_autopush_transform;
 }
 
+static void
+gtk_graphene_rect_scale_affine (const graphene_rect_t *rect,
+                                float                  scale_x,
+                                float                  scale_y,
+                                float                  dx,
+                                float                  dy,
+                                graphene_rect_t       *res)
+{
+  res->origin.x = scale_x * rect->origin.x + dx;
+  res->origin.y = scale_y * rect->origin.y + dy;
+  res->size.width = scale_x * rect->size.width;
+  res->size.height = scale_y * rect->size.height;
+
+  if (scale_x < 0 || scale_y < 0)
+    graphene_rect_normalize (res);
+}
+
+typedef enum {
+  ENSURE_POSITIVE_SCALE = (1 << 0),
+  ENSURE_UNIFORM_SCALE = (1 << 1),
+} GtkEnsureFlags;
+
+static void
+gtk_snapshot_ensure_affine_with_flags (GtkSnapshot    *snapshot,
+                                       GtkEnsureFlags  flags,
+                                       float          *scale_x,
+                                       float          *scale_y,
+                                       float          *dx,
+                                       float          *dy)
+{
+  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
+
+  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_2D_AFFINE)
+    {
+      gtk_snapshot_autopush_transform (snapshot);
+      state = gtk_snapshot_get_current_state (snapshot);
+      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
+    }
+  else if (gsk_transform_get_category (state->transform) == GSK_TRANSFORM_CATEGORY_2D_AFFINE)
+    {
+      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
+      if (((flags & ENSURE_POSITIVE_SCALE) && (*scale_x < 0.0 || *scale_y < 0.0)) ||
+          ((flags & ENSURE_UNIFORM_SCALE) && (*scale_x != *scale_y)))
+        {
+          gtk_snapshot_autopush_transform (snapshot);
+          state = gtk_snapshot_get_current_state (snapshot);
+          gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
+        }
+    }
+  else
+    {
+      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
+    }
+}
+
+static void
+gtk_snapshot_ensure_affine (GtkSnapshot *snapshot,
+                            float       *scale_x,
+                            float       *scale_y,
+                            float       *dx,
+                            float       *dy)
+{
+  gtk_snapshot_ensure_affine_with_flags (snapshot,
+                                         ENSURE_POSITIVE_SCALE,
+                                         scale_x, scale_y,
+                                         dx, dy);
+}
+
+static void
+gtk_snapshot_ensure_translate (GtkSnapshot *snapshot,
+                               float       *dx,
+                               float       *dy)
+{
+  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
+
+  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_2D_TRANSLATE)
+    {
+      gtk_snapshot_autopush_transform (snapshot);
+      state = gtk_snapshot_get_current_state (snapshot);
+    }
+
+  gsk_transform_to_translate (state->transform, dx, dy);
+}
+
+static void
+gtk_snapshot_ensure_identity (GtkSnapshot *snapshot)
+{
+  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
+
+  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_IDENTITY)
+    gtk_snapshot_autopush_transform (snapshot);
+}
+
 static GskRenderNode *
 gtk_snapshot_collect_debug (GtkSnapshot      *snapshot,
                             GtkSnapshotState *state,
@@ -552,6 +652,9 @@ gtk_snapshot_collect_opacity (GtkSnapshot      *snapshot,
   if (node == NULL)
     return NULL;
 
+  /* Note: we can't optimize the opacity == 1.0 case,
+   * since the opacity node isolates the background.
+   */
   if (state->data.opacity.opacity == 0.0)
     {
       GdkRGBA color = GDK_RGBA ("00000000");
@@ -660,15 +763,24 @@ gtk_snapshot_collect_color_matrix (GtkSnapshot      *snapshot,
   if (node == NULL)
     return NULL;
 
-  result = gsk_color_matrix_node_new2 (&node->bounds,
+  if (graphene_size_equal (&state->data.color_matrix.clip.size, graphene_size_zero ()))
+    state->data.color_matrix.clip = node->bounds;
+
+  result = gsk_color_matrix_node_new2 (&state->data.color_matrix.clip,
                                        state->data.color_matrix.snap,
                                        node,
-                                       GDK_COLOR_STATE_SRGB,
+                                       state->data.color_matrix.color_state,
                                        &state->data.color_matrix.matrix,
                                        &state->data.color_matrix.offset);
   gsk_render_node_unref (node);
 
   return result;
+}
+
+static void
+gtk_snapshot_clear_color_matrix (GtkSnapshotState *state)
+{
+  gdk_color_state_unref (state->data.color_matrix.color_state);
 }
 
 /**
@@ -694,16 +806,57 @@ gtk_snapshot_push_color_matrix (GtkSnapshot             *snapshot,
                                 const graphene_matrix_t *color_matrix,
                                 const graphene_vec4_t   *color_offset)
 {
+  gtk_snapshot_push_color_matrix2 (snapshot,
+                                   graphene_rect_zero (),
+                                   GDK_COLOR_STATE_SRGB,
+                                   color_matrix,
+                                   color_offset);
+}
+
+/*< private >
+ * gtk_snapshot_push_color_matrix2:
+ * @snapshot: a `GtkSnapshot`
+ * @clip: The rectangle to operate in, or (0, 0, 0, 0) to use the child bounds
+ * @color_state: the color state to operate in
+ * @color_matrix: the color matrix to use
+ * @color_offset: the color offset to use
+ *
+ * Modifies the colors of an image by applying an affine transformation
+ * in RGB space.
+ *
+ * In particular, the colors will be transformed by applying
+ *
+ *     pixel = transpose(color_matrix) * pixel + color_offset
+ *
+ * for every pixel. The transformation operates on unpremultiplied
+ * colors, with color components ordered R, G, B, A.
+ *
+ * The image is recorded until the next call to [method@Gtk.Snapshot.pop].
+ */
+void
+gtk_snapshot_push_color_matrix2 (GtkSnapshot             *snapshot,
+                                 const graphene_rect_t   *clip,
+                                 GdkColorState           *color_state,
+                                 const graphene_matrix_t *color_matrix,
+                                 const graphene_vec4_t   *color_offset)
+{
   const GtkSnapshotState *current_state = gtk_snapshot_get_current_state (snapshot);
   GtkSnapshotState *state;
+  float scale_x, scale_y, dx, dy;
+
+  gtk_snapshot_ensure_affine (snapshot, &scale_x, &scale_y, &dx, &dy);
+
+  current_state = gtk_snapshot_get_current_state (snapshot);
 
   state = gtk_snapshot_push_state (snapshot,
                                    current_state->transform,
                                    gtk_snapshot_collect_color_matrix,
-                                   NULL);
+                                   gtk_snapshot_clear_color_matrix);
 
+  gtk_graphene_rect_scale_affine (clip, scale_x, scale_y, dx, dy, &state->data.color_matrix.clip);
   graphene_matrix_init_from_matrix (&state->data.color_matrix.matrix, color_matrix);
   graphene_vec4_init_from_vec4 (&state->data.color_matrix.offset, color_offset);
+  state->data.color_matrix.color_state = gdk_color_state_ref (color_state);
   state->data.color_matrix.snap = state->props.snap;
 }
 
@@ -719,11 +872,17 @@ gtk_snapshot_collect_component_transfer (GtkSnapshot      *snapshot,
   if (node == NULL)
     return NULL;
 
-  result = gsk_component_transfer_node_new (node,
-                                            state->data.component_transfer.red,
-                                            state->data.component_transfer.green,
-                                            state->data.component_transfer.blue,
-                                            state->data.component_transfer.alpha);
+ if (graphene_size_equal (&state->data.component_transfer.clip.size, graphene_size_zero ()))
+    state->data.component_transfer.clip = node->bounds;
+
+  result = gsk_component_transfer_node_new2 (&state->data.component_transfer.clip,
+                                             state->data.component_transfer.snap,
+                                             node,
+                                             state->data.component_transfer.color_state,
+                                             state->data.component_transfer.red,
+                                             state->data.component_transfer.green,
+                                             state->data.component_transfer.blue,
+                                             state->data.component_transfer.alpha);
   gsk_render_node_unref (node);
 
   return result;
@@ -732,6 +891,7 @@ gtk_snapshot_collect_component_transfer (GtkSnapshot      *snapshot,
 static void
 gtk_snapshot_clear_component_transfer (GtkSnapshotState *state)
 {
+  gdk_color_state_unref (state->data.component_transfer.color_state);
   gsk_component_transfer_free (state->data.component_transfer.red);
   gsk_component_transfer_free (state->data.component_transfer.green);
   gsk_component_transfer_free (state->data.component_transfer.blue);
@@ -762,18 +922,42 @@ gtk_snapshot_push_component_transfer (GtkSnapshot                *snapshot,
                                       const GskComponentTransfer *blue,
                                       const GskComponentTransfer *alpha)
 {
+  gtk_snapshot_push_component_transfer2 (snapshot,
+                                         graphene_rect_zero (),
+                                         GDK_COLOR_STATE_SRGB,
+                                         red,
+                                         green,
+                                         blue,
+                                         alpha);
+}
+
+void
+gtk_snapshot_push_component_transfer2 (GtkSnapshot                *snapshot,
+                                       const graphene_rect_t      *clip,
+                                       GdkColorState              *color_state,
+                                       const GskComponentTransfer *red,
+                                       const GskComponentTransfer *green,
+                                       const GskComponentTransfer *blue,
+                                       const GskComponentTransfer *alpha)
+{
   const GtkSnapshotState *current_state = gtk_snapshot_get_current_state (snapshot);
   GtkSnapshotState *state;
+  float scale_x, scale_y, dx, dy;
+
+  gtk_snapshot_ensure_affine (snapshot, &scale_x, &scale_y, &dx, &dy);
 
   state = gtk_snapshot_push_state (snapshot,
                                    current_state->transform,
                                    gtk_snapshot_collect_component_transfer,
                                    gtk_snapshot_clear_component_transfer);
 
+  gtk_graphene_rect_scale_affine (clip, scale_x, scale_y, dx, dy, &state->data.component_transfer.clip);
+  state->data.component_transfer.color_state = gdk_color_state_ref (color_state);
   state->data.component_transfer.red = gsk_component_transfer_copy (red);
   state->data.component_transfer.green = gsk_component_transfer_copy (green);
   state->data.component_transfer.blue = gsk_component_transfer_copy (blue);
   state->data.component_transfer.alpha = gsk_component_transfer_copy (alpha);
+  state->data.color_matrix.snap = state->props.snap;
 }
 
 static GskRenderNode *
@@ -811,99 +995,6 @@ gtk_snapshot_collect_discard_repeat (GtkSnapshot      *snapshot,
   return NULL;
 }
 
-static void
-gtk_graphene_rect_scale_affine (const graphene_rect_t *rect,
-                                float                  scale_x,
-                                float                  scale_y,
-                                float                  dx,
-                                float                  dy,
-                                graphene_rect_t       *res)
-{
-  res->origin.x = scale_x * rect->origin.x + dx;
-  res->origin.y = scale_y * rect->origin.y + dy;
-  res->size.width = scale_x * rect->size.width;
-  res->size.height = scale_y * rect->size.height;
-
-  if (scale_x < 0 || scale_y < 0)
-    graphene_rect_normalize (res);
-}
-
-typedef enum {
-  ENSURE_POSITIVE_SCALE = (1 << 0),
-  ENSURE_UNIFORM_SCALE = (1 << 1),
-} GtkEnsureFlags;
-
-static void
-gtk_snapshot_ensure_affine_with_flags (GtkSnapshot    *snapshot,
-                                       GtkEnsureFlags  flags,
-                                       float          *scale_x,
-                                       float          *scale_y,
-                                       float          *dx,
-                                       float          *dy)
-{
-  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
-
-  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_2D_AFFINE)
-    {
-      gtk_snapshot_autopush_transform (snapshot);
-      state = gtk_snapshot_get_current_state (snapshot);
-      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
-    }
-  else if (gsk_transform_get_category (state->transform) == GSK_TRANSFORM_CATEGORY_2D_AFFINE)
-    {
-      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
-      if (((flags & ENSURE_POSITIVE_SCALE) && (*scale_x < 0.0 || *scale_y < 0.0)) ||
-          ((flags & ENSURE_UNIFORM_SCALE) && (*scale_x != *scale_y)))
-        {
-          gtk_snapshot_autopush_transform (snapshot);
-          state = gtk_snapshot_get_current_state (snapshot);
-          gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
-        }
-    }
-  else
-    {
-      gsk_transform_to_affine (state->transform, scale_x, scale_y, dx, dy);
-    }
-}
-
-static void
-gtk_snapshot_ensure_affine (GtkSnapshot *snapshot,
-                            float       *scale_x,
-                            float       *scale_y,
-                            float       *dx,
-                            float       *dy)
-{
-  gtk_snapshot_ensure_affine_with_flags (snapshot,
-                                         ENSURE_POSITIVE_SCALE,
-                                         scale_x, scale_y,
-                                         dx, dy);
-}
-
-static void
-gtk_snapshot_ensure_translate (GtkSnapshot *snapshot,
-                               float       *dx,
-                               float       *dy)
-{
-  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
-
-  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_2D_TRANSLATE)
-    {
-      gtk_snapshot_autopush_transform (snapshot);
-      state = gtk_snapshot_get_current_state (snapshot);
-    }
-
-  gsk_transform_to_translate (state->transform, dx, dy);
-}
-
-static void
-gtk_snapshot_ensure_identity (GtkSnapshot *snapshot)
-{
-  const GtkSnapshotState *state = gtk_snapshot_get_current_state (snapshot);
-
-  if (gsk_transform_get_category (state->transform) < GSK_TRANSFORM_CATEGORY_IDENTITY)
-    gtk_snapshot_autopush_transform (snapshot);
-}
-
 static GskRenderNode *
 gtk_snapshot_collect_blur (GtkSnapshot      *snapshot,
                            GtkSnapshotState *state,
@@ -911,46 +1002,51 @@ gtk_snapshot_collect_blur (GtkSnapshot      *snapshot,
                            guint             n_nodes)
 {
   GskRenderNode *node, *blur_node;
-  double radius;
+  graphene_size_t *sigma;
 
   node = gtk_snapshot_collect_default (snapshot, state, nodes, n_nodes);
   if (node == NULL)
     return NULL;
 
-  radius = state->data.blur.radius;
+  sigma = &state->data.blur.sigma;
 
-  if (radius == 0.0)
+  if (sigma->width < 0.0f)
+    sigma->width = 0.0f;
+  if (sigma->height < 0.0f)
+    sigma->height = 0.0f;
+
+  if (sigma->width == 0.0f && sigma->height == 0.0f)
     return node;
 
-  if (radius < 0)
-    return node;
-
-  blur_node = gsk_blur_node_new (node, radius);
+  blur_node = gsk_blur_node_new2 (node, sigma);
 
   gsk_render_node_unref (node);
 
   return blur_node;
 }
 
-/**
- * gtk_snapshot_push_blur:
+/*<private>
+ * gtk_snapshot_push_blur2:
  * @snapshot: a `GtkSnapshot`
- * @radius: the blur radius to use. Must be positive
+ * @radius: the blur radius to use. Must be positive. May be 0
  *
- * Blurs an image.
+ * Blurs an image using a gaussian blur.
+ *
+ * The blur radius specifies the standard deviation of the blur in the horizontal
+ * and vertical direction respectively.
  *
  * The image is recorded until the next call to [method@Gtk.Snapshot.pop].
  */
 void
-gtk_snapshot_push_blur (GtkSnapshot *snapshot,
-                        double       radius)
+gtk_snapshot_push_blur2 (GtkSnapshot           *snapshot,
+                         const graphene_size_t *sigma)
 {
   const GtkSnapshotState *current_state = gtk_snapshot_get_current_state (snapshot);
   GtkSnapshotState *state;
   float dx, dy, scale_x, scale_y;
 
   gtk_snapshot_ensure_affine_with_flags (snapshot,
-                                         ENSURE_POSITIVE_SCALE | ENSURE_UNIFORM_SCALE,
+                                         ENSURE_POSITIVE_SCALE,
                                          &scale_x, &scale_y,
                                          &dx, &dy);
 
@@ -958,7 +1054,26 @@ gtk_snapshot_push_blur (GtkSnapshot *snapshot,
                                    current_state->transform,
                                    gtk_snapshot_collect_blur,
                                    NULL);
-  state->data.blur.radius = radius * scale_x;
+  state->data.blur.sigma.width = sigma->width * scale_x;
+  state->data.blur.sigma.height = sigma->height * scale_x;
+}
+
+/**
+ * gtk_snapshot_push_blur:
+ * @snapshot: a `GtkSnapshot`
+ * @radius: the blur radius to use. Must be positive. May be 0
+ *
+ * Blurs an image using a gaussian blur.
+ *
+ * The blur radius has to be set to 2x the std deviation of the blur.
+ *
+ * The image is recorded until the next call to [method@Gtk.Snapshot.pop].
+ */
+void
+gtk_snapshot_push_blur (GtkSnapshot *snapshot,
+                        double       radius)
+{
+  gtk_snapshot_push_blur2 (snapshot, &GRAPHENE_SIZE_INIT (radius / 2.0, radius / 2.0));
 }
 
 void
@@ -2084,7 +2199,7 @@ gtk_snapshot_collect_displacement (GtkSnapshot      *snapshot,
   if (state->data.displacement.displacement_node == NULL)
     state->data.displacement.displacement_node = gsk_container_node_new (NULL, 0);
 
-  node = gsk_displacement_node_new (&state->data.displacement.bounds,
+  node = gsk_displacement_node_new (&state->data.displacement.clip,
                                     state->data.displacement.snap,
                                     child_node,
                                     state->data.displacement.displacement_node,
@@ -2093,7 +2208,7 @@ gtk_snapshot_collect_displacement (GtkSnapshot      *snapshot,
                                     &state->data.displacement.scale,
                                     &state->data.displacement.offset);
 
-  g_object_unref (child_node);
+  gsk_render_node_unref (child_node);
 
   return node;
 }
@@ -2122,7 +2237,7 @@ gtk_snapshot_collect_displacement_displacement (GtkSnapshot      *snapshot,
 /*<private>
  * gtk_snapshot_push_displacement:
  * @snapshot: a `GtkSnapshot`
- * @bounds: The rectangle to apply to
+ * @clip: The rectangle to operate in
  * @channels: Which channels to usefor the displacement in horizontal and
  *   vertical direction respectively.
  * @max: The maximum displacement in units
@@ -2147,7 +2262,7 @@ gtk_snapshot_collect_displacement_displacement (GtkSnapshot      *snapshot,
  */
 void
 gtk_snapshot_push_displacement (GtkSnapshot            *snapshot,
-                                const graphene_rect_t  *bounds,
+                                const graphene_rect_t  *clip,
                                 const GdkColorChannel   channels[2],
                                 const graphene_size_t  *max,
                                 const graphene_size_t  *scale,
@@ -2163,7 +2278,7 @@ gtk_snapshot_push_displacement (GtkSnapshot            *snapshot,
                                    current_state->transform,
                                    gtk_snapshot_collect_displacement,
                                    gtk_snapshot_clear_displacement);
-  gtk_graphene_rect_scale_affine (bounds, scale_x, scale_y, dx, dy, &state->data.displacement.bounds);
+  gtk_graphene_rect_scale_affine (clip, scale_x, scale_y, dx, dy, &state->data.displacement.clip);
   state->data.displacement.channels[0] = channels[0];
   state->data.displacement.channels[1] = channels[1];
   state->data.displacement.max = GRAPHENE_SIZE_INIT (max->width * scale_x,
@@ -2189,7 +2304,8 @@ gtk_snapshot_collect_arithmetic (GtkSnapshot      *snapshot,
 
   second_node = gtk_snapshot_collect_default (snapshot, state, nodes, n_nodes);
 
-  if (state->data.arithmetic.first_node == NULL && second_node == NULL)
+  if (state->data.arithmetic.first_node == NULL && second_node == NULL &&
+      state->data.arithmetic.factors[3] <= 0)
     return NULL;
 
   if (state->data.arithmetic.first_node == NULL)
@@ -2198,7 +2314,7 @@ gtk_snapshot_collect_arithmetic (GtkSnapshot      *snapshot,
   if (second_node == NULL)
     second_node = gsk_container_node_new (NULL, 0);
 
-  node = gsk_arithmetic_node_new (&state->data.arithmetic.bounds,
+  node = gsk_arithmetic_node_new (&state->data.arithmetic.clip,
                                   state->data.arithmetic.snap,
                                   state->data.arithmetic.first_node,
                                   second_node,
@@ -2235,15 +2351,15 @@ gtk_snapshot_collect_arithmetic_first (GtkSnapshot      *snapshot,
 /*<private>
  * gtk_snapshot_push_arithmetic:
  * @snapshot: a `GtkSnapshot`
- * @bounds: The rectangle to apply to
+ * @clip: The rectangle to apply to
  * @color_state: The color state to composite the 2 nodes in
  * @factors: the 4 factors, often named "k1" to "k4"
  *
  * Snapshots 2 children and composites them algorithmically with the given
- * factors. This 
- * Snapshots a displacement operation that will use a displacement
- * mask to displace a given image. This is modeled after [SVG's feComposite
- * filter with using operator=arithmetic](https://drafts.csswg.org/filter-effects/#elementdef-fecomposite)
+ * factors.
+ *
+ * This is modeled after [SVG's feComposite filter with using
+ * operator=arithmetic](https://drafts.csswg.org/filter-effects/#elementdef-fecomposite)
  *
  * Until the first call to [method@Gtk.Snapshot.pop], the first child will
  * be snapshot. After that call, the second child will be recorded until
@@ -2254,7 +2370,7 @@ gtk_snapshot_collect_arithmetic_first (GtkSnapshot      *snapshot,
  */
 void
 gtk_snapshot_push_arithmetic (GtkSnapshot           *snapshot,
-                              const graphene_rect_t *bounds,
+                              const graphene_rect_t *clip,
                               GdkColorState         *color_state,
                               const float            factors[4])
 {
@@ -2263,7 +2379,7 @@ gtk_snapshot_push_arithmetic (GtkSnapshot           *snapshot,
   float dx, dy, scale_x, scale_y;
 
   g_return_if_fail (snapshot != NULL);
-  g_return_if_fail (bounds != NULL);
+  g_return_if_fail (clip != NULL);
   g_return_if_fail (color_state != NULL);
   g_return_if_fail (factors != NULL);
 
@@ -2273,7 +2389,7 @@ gtk_snapshot_push_arithmetic (GtkSnapshot           *snapshot,
                                    current_state->transform,
                                    gtk_snapshot_collect_arithmetic,
                                    gtk_snapshot_clear_arithmetic);
-  gtk_graphene_rect_scale_affine (bounds, scale_x, scale_y, dx, dy, &state->data.arithmetic.bounds);
+  gtk_graphene_rect_scale_affine (clip, scale_x, scale_y, dx, dy, &state->data.arithmetic.clip);
   state->data.arithmetic.color_state = gdk_color_state_ref (color_state);
   state->data.arithmetic.factors[0] = factors[0];
   state->data.arithmetic.factors[1] = factors[1];

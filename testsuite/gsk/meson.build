@@ -21,6 +21,8 @@ serialize = executable('serialize',
 compare_render_tests = [
   'arithmetic-bounds',
   'arithmetic-bounds-k3',
+  'arithmetic-only-k3',
+  'bicubic-identical',
   'big-box-glyph',
   'big-checkerboard',
   'big-checkerboard-scaled-down',
@@ -33,9 +35,11 @@ compare_render_tests = [
   'blend-normal',
   'blurred-lines',
   'blur-child-bounds-oversize',
+  'blur-clip',
   'blur-contents-outside-of-clip',
   'blur-huge-contents-outside-of-clip',
   'blur-scaled',
+  'blur-separable',
   'border-bottom-right',
   'border-circle-with-non-pixel-aligned-center',
   'border-colorstates',
@@ -71,6 +75,7 @@ compare_render_tests = [
   'clipped_rounded_clip',
   'color-blur0',
   'color-dodge-nan',
+  'color-matrix-clip-align',
   'color-matrix-identity',
   'color-matrix-merge',
   'color-matrix-parsing',
@@ -95,6 +100,9 @@ compare_render_tests = [
   'css-background',
   'dihedral',
   'dihedral-f',
+  'displacement',
+  'displacement2',
+  'displacement3',
   'dmabuf-mipmap',
   'empty-blend',
   'empty-blur',
@@ -133,6 +141,8 @@ compare_render_tests = [
   'fill-subpixel-offsets-horizontal-nocairo',
   'fill-subpixel-offsets-vertical-nocairo',
   'fill-subpixel-shift-nocairo',
+  'fill-unaligned',
+  'fill-unaligned-translate',
   'fill-tiny-3d-scale-nocairo',
   'fill-with-3d-contents-nocairo',
   'globals-stress',
@@ -228,6 +238,7 @@ compare_render_tests = [
   'repeat-repeats',
   'repeat-repeats-nested',
   'repeat-scaling',
+  'repeat-snap',
   'repeat-texture',
   'repeat-tiny-nocairo',
   'repeat-unaligned-bounds',
@@ -242,10 +253,14 @@ compare_render_tests = [
   'scaled-texture-scale',
   'scaled-texture-scale-clip-nocairo',
   'scale0-crash',
+  'shadow-alignment',
+  'shadow-alignment-snap',
   'shadow-behind',
   'shadow-clip-contents',
   'shadow-dont-double-clip',
   'shadow-huge-offset',
+  'shadow-huge-offset-multiple',
+  'shadow-huge-offsets-that-are-clipped',
   'shadow-in-opacity',
   'shadow-offset-clip',
   'shadow-offset-to-outside-clip',
@@ -255,6 +270,7 @@ compare_render_tests = [
   'shrink-rounded-border',
   'small-cairo-node-fractional-edge-case',
   'stroke',
+  'stroke-bounds-miter-limit',
   'stroke-clipped',
   'stroke-fractional-translate-gradient',
   'stroke-fractional-translate',
@@ -262,6 +278,8 @@ compare_render_tests = [
   'stroke-opacity',
   'stroke-scale-alignment-nocairo',
   'stroke-tiny-3d-scale-nocairo',
+  'stroke-unaligned',
+  'stroke-unaligned-translate',
   'stroke-with-3d-contents-nocairo',
   'subpixel-positioning',
   'subpixel-positioning-hidpi-nocairo',
@@ -287,6 +305,7 @@ compare_render_tests = [
   'transform-in-transform',
   'transform-in-transform-in-transform',
   'transform-scale-too-small-nocairo',
+  'transform-to-image-nocairo',
   'yuv-matrix-d3d12',
   'yuv-matrix-dmabuf-nv12',
   'yuv-matrix-dmabuf-rgba',
@@ -299,6 +318,7 @@ compare_render_tests = [
 ]
 
 tests_with_rounding_issues = [
+  'arithmetic-snap',
   'turbulence-basic',
   'turbulence-clouds',
   'turbulence-coarse',
@@ -307,6 +327,12 @@ tests_with_rounding_issues = [
   'turbulence-seed1',
   'turbulence-turbulence',
   'turbulence-transformed',
+]
+
+tests_with_blur = [
+  'fill-get-image-out-of-bounds',
+  'shadow-huge-offset-multiple-blurred',
+  'stroke-get-image-out-of-bounds',
 ]
 
 # These tests use dmabufs and fail in testrunners that have
@@ -411,7 +437,11 @@ testlists = [
   {
     'tests': tests_with_rounding_issues,
     'extra_args': ['--tolerance=2'],
-  }
+  },
+  {
+    'tests': tests_with_blur,
+    'extra_args': ['--tolerance=5'],
+  },
 ]
 
 foreach testlist : testlists
@@ -502,9 +532,6 @@ node_parser_tests = [
   'blend-unknown-mode.ref.node',
   'border.node',
   'box-shadow.node',
-  'cicp-nesting.errors',
-  'cicp-nesting.node',
-  'cicp-nesting.ref.node',
   'cairo.node',
   'color.node',
   'color2.node',
@@ -545,10 +572,16 @@ node_parser_tests = [
   'empty-color.ref.node',
   'empty-color-matrix.node',
   'empty-color-matrix.ref.node',
+  'empty-composite.node',
+  'empty-composite.ref.node',
   'empty-component-transfer.node',
   'empty-component-transfer.ref.node',
+  'empty-conic-gradient.node',
+  'empty-conic-gradient.ref.node',
   'empty-container.node',
   'empty-container.ref.node',
+  'empty-copy.node',
+  'empty-copy.ref.node',
   'empty-cross-fade.node',
   'empty-cross-fade.ref.node',
   'empty-debug.node',
@@ -557,6 +590,8 @@ node_parser_tests = [
   'empty-fill.ref.node',
   'empty-inset-shadow.node',
   'empty-inset-shadow.ref.node',
+  'empty-isolation.node',
+  'empty-isolation.ref.node',
   'empty-linear-gradient.node',
   'empty-linear-gradient.ref.node',
   'empty-mask.node',
@@ -565,8 +600,16 @@ node_parser_tests = [
   'empty-opacity.ref.node',
   'empty-outset-shadow.node',
   'empty-outset-shadow.ref.node',
+  'empty-paste.node',
+  'empty-paste.ref.node',
+  'empty-radial-gradient.node',
+  'empty-radial-gradient.ref.node',
   'empty-repeat.node',
   'empty-repeat.ref.node',
+  'empty-repeating-linear-gradient.node',
+  'empty-repeating-linear-gradient.ref.node',
+  'empty-repeating-radial-gradient.node',
+  'empty-repeating-radial-gradient.ref.node',
   'empty-rounded-clip.node',
   'empty-rounded-clip.ref.node',
   'empty-shadow.node',
@@ -626,6 +669,8 @@ node_parser_tests = [
   'repeating-radial-gradient.node',
   'repeating-radial-gradient.ref.node',
   'rounded-rect.node',
+  'rounded-rect2.node',
+  'rounded-rect2.ref.node',
   'shadow.node',
   'shadow-fail.node',
   'shadow-fail.ref.node',
@@ -636,6 +681,8 @@ node_parser_tests = [
   'string-error.ref.node',
   'stroke.node',
   'stroke.ref.node',
+  'stroke2.node',
+  'stroke2.ref.node',
   'testswitch.node',
   'text.node',
   'text-color.node',
@@ -672,7 +719,7 @@ node_parser_tests = [
 ]
 
 foreach test : node_parser_tests
-  if test.endswith('.node') and not test.endswith('.ref.node')
+  if test.endswith('.node')
     test('parser ' + test, node_parser,
       args: [
         join_paths(meson.current_source_dir(), 'nodeparser', test)
@@ -787,7 +834,7 @@ tests = [
   [ 'normalize', [ 'normalize.c', '../reftests/reftest-compare.c' ] ],
   [ 'shader' ],
   [ 'opaque' ],
-  [ 'path', [ 'path-utils.c' ], [ 'flaky'] ],
+  [ 'path', [ 'path-utils.c' ] ],
   [ 'path-special-cases' ],
   ['path-intersect'],
 ]
@@ -823,10 +870,12 @@ internal_tests = [
   [ 'curve', [ ], [ 'flaky' ]],
   [ 'curve-special-cases' ],
   [ 'curve-intersect' ],
+  [ 'diff' ],
   [ 'half-float' ],
   [ 'not-diff' ],
   [ 'misc'],
   [ 'path-private' ],
+  [ 'path-flaky', [ 'path-utils.c' ], [ 'flaky'] ],
   [ 'rect'],
   [ 'rounded-rect'],
   [ 'scaling', [ 'scaling.c', '../gdk/gdktestutils.c' ] ],
@@ -856,5 +905,4 @@ foreach t : internal_tests
     suite: [ 'gsk' ] + test_extra_suites,
   )
 endforeach
-
 

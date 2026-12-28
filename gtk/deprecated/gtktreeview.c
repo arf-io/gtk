@@ -2472,15 +2472,17 @@ gtk_tree_view_size_allocate (GtkWidget *widget,
   GtkTreeView *tree_view = GTK_TREE_VIEW (widget);
   GtkTreeViewPrivate *priv = gtk_tree_view_get_instance_private (tree_view);
   GList *tmp_list;
+  double old_hvalue;
   double page_size;
 
   /* We allocate the columns first because the width of the
    * tree view (used in updating the adjustments below) might change.
    */
+  old_hvalue = gtk_adjustment_get_value (priv->hadjustment);
   gtk_tree_view_size_allocate_columns (widget);
   gtk_tree_view_size_allocate_drag_column (widget);
 
-  page_size = gtk_adjustment_get_page_size (priv->vadjustment);
+  page_size = gtk_adjustment_get_page_size (priv->hadjustment);
   gtk_adjustment_configure (priv->hadjustment,
                             gtk_adjustment_get_value (priv->hadjustment) +
                             (_gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL ? width - page_size : 0),
@@ -2489,6 +2491,9 @@ gtk_tree_view_size_allocate (GtkWidget *widget,
                             width * 0.1,
                             width * 0.9,
                             width);
+
+  if (gtk_adjustment_get_value (priv->hadjustment) != old_hvalue)
+    gtk_tree_view_size_allocate_columns (widget);
 
   page_size = height - gtk_tree_view_get_effective_header_height (tree_view);
   gtk_adjustment_configure (priv->vadjustment,
@@ -7061,7 +7066,7 @@ gtk_tree_view_maybe_begin_dragging_row (GtkTreeView *tree_view)
                          GTK_EVENT_SEQUENCE_CLAIMED);
 
   surface = gtk_native_get_surface (gtk_widget_get_native (GTK_WIDGET (tree_view)));
-  device = gtk_gesture_get_device (GTK_GESTURE (priv->drag_gesture)),
+  device = gtk_gesture_get_device (GTK_GESTURE (priv->drag_gesture));
   content = gtk_tree_view_drag_data_get (tree_view, path);
   if (content == NULL)
     goto out;

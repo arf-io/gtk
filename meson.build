@@ -1,5 +1,5 @@
 project('gtk', 'c',
-        version: '4.24.2',
+        version: '4.25.1',
         default_options: [
           'buildtype=debugoptimized',
           'warning_level=1',
@@ -41,6 +41,7 @@ pkg_config = import('pkgconfig')
 
 add_project_arguments([
     '-DG_LOG_USE_STRUCTURED=1',
+    '-DG_DISABLE_CLEANUP=1',
     '-DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_@0@_@1@'.format(glib_major_req, glib_minor_req),
     '-DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_@0@_@1@'.format(glib_major_req, glib_minor_req),
     '-DPANGO_VERSION_MIN_REQUIRED=G_ENCODE_VERSION(@0@,@1@)'.format(pango_major_req, pango_minor_req),
@@ -351,6 +352,9 @@ elif cc.get_id() == 'gcc' or cc.get_id() == 'clang'
     '-Wold-style-definition',
     '-Wpointer-arith',
     '-Wshadow',
+    '-Wshift-count-overflow',
+    '-Wshift-negative-value',
+    '-Wshift-overflow',
     '-Wstrict-prototypes',
     '-Wswitch-default',
     '-Wswitch-enum',
@@ -362,6 +366,7 @@ elif cc.get_id() == 'gcc' or cc.get_id() == 'clang'
   extra_warnings = [
     'address',
     'array-bounds',
+    'comma',
     'empty-body',
     'enum-int-mismatch',
     'implicit',
@@ -396,7 +401,17 @@ elif cc.get_id() == 'gcc' or cc.get_id() == 'clang'
   endif
 
   if cc.get_id() == 'gcc'
-    test_cflags += ['-Wcast-align'] # This warns too much on clang
+    test_cflags += [
+      '-Wcast-align', # This warns too much on clang
+      '-Wshift-overflow=2',
+    ]
+  endif
+
+  if cc.get_id() == 'clang'
+    test_cflags += [
+      '-Wno-error=unused-but-set-global',
+      '-Wshift-sign-overflow',
+    ]
   endif
 
   if not gtk_debug_cflags.contains('-DG_DISABLE_ASSERT')
@@ -733,6 +748,7 @@ endif
 
 cdata.set('HAVE_DMABUF', cc.has_header('linux/dma-buf.h'))
 cdata.set('HAVE_UDMABUF', cc.has_header('linux/udmabuf.h'))
+cdata.set('HAVE_SYNC_FILE', cc.has_header('linux/sync_file.h'))
 
 cloudproviders_dep = dependency('cloudproviders',
   required: get_option('cloudproviders'),
@@ -913,6 +929,7 @@ subdir('gdk')
 subdir('gsk')
 subdir('gtk')
 
+subdir('testutils')
 subdir('tools')
 subdir('po')
 subdir('docs/reference')

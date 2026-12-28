@@ -53,6 +53,8 @@ gsk_gpu_image_dispose (GObject *object)
     {
       priv->flags &= ~GSK_GPU_IMAGE_TOGGLE_REF;
       G_OBJECT (self)->ref_count++;
+      if (G_UNLIKELY (G_OBJECT (self)->ref_count == 0))
+        g_error ("refcount overflow");
       g_object_remove_toggle_ref (G_OBJECT (self), gsk_gpu_image_texture_toggle_ref_cb, NULL);
     }
 
@@ -217,7 +219,8 @@ gsk_gpu_image_supports_sampler (GskGpuImage   *self,
           return FALSE;
         return (priv->flags & GSK_GPU_IMAGE_FILTERABLE) != 0; 
 
-      case GSK_GPU_SAMPLER_MIPMAP_DEFAULT:
+      case GSK_GPU_SAMPLER_LINEAR_MIPMAP_LINEAR:
+      case GSK_GPU_SAMPLER_LINEAR_MIPMAP_NEAREST:
         /* Our mipmap algorithm can't deal with this */
         if (priv->shader_op != GDK_SHADER_DEFAULT)
           return FALSE;

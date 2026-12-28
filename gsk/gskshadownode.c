@@ -81,27 +81,31 @@ gsk_shadow_node_draw (GskRenderNode *node,
   for (i = 0; i < self->n_shadows; i++)
     {
       GskShadowEntry *shadow = &self->shadows[i];
-      cairo_pattern_t *pattern;
 
       /* We don't need to draw invisible shadows */
       if (gdk_color_is_clear (&shadow->color))
         continue;
 
       cairo_save (cr);
-      cr = gsk_cairo_blur_start_drawing (cr, 0.5 * shadow->radius, GSK_BLUR_X | GSK_BLUR_Y);
-
-      cairo_save (cr);
       cairo_translate (cr, shadow->offset.x, shadow->offset.y);
-      cairo_push_group (cr);
-      gsk_render_node_draw_full (self->child, cr, data);
-      pattern = cairo_pop_group (cr);
-      cairo_reset_clip (cr);
-      gdk_cairo_set_source_color (cr, data->ccs, &shadow->color);
-      cairo_mask (cr, pattern);
-      cairo_pattern_destroy (pattern);
-      cairo_restore (cr);
 
-      cr = gsk_cairo_blur_finish_drawing (cr, data->ccs, 0.5 * shadow->radius, &shadow->color, GSK_BLUR_X | GSK_BLUR_Y);
+      if (shadow->radius == 0)
+        {
+          cairo_pattern_t *pattern;
+
+          cairo_push_group (cr);
+          gsk_render_node_draw_full (self->child, cr, data);
+          pattern = cairo_pop_group (cr);
+          gdk_cairo_set_source_color (cr, data->ccs, &shadow->color);
+          cairo_mask (cr, pattern);
+          cairo_pattern_destroy (pattern);
+        }
+      else
+        {
+          cr = gsk_cairo_blur_start_drawing (cr, shadow->radius, GSK_BLUR_X | GSK_BLUR_Y);
+          gsk_render_node_draw_full (self->child, cr, data);
+          cr = gsk_cairo_blur_finish_drawing (cr, data->ccs, shadow->radius, &shadow->color, GSK_BLUR_X | GSK_BLUR_Y);
+        }
       cairo_restore (cr);
     }
 
@@ -140,7 +144,7 @@ gsk_shadow_node_diff (GskRenderNode *node1,
           return;
         }
 
-      clip_radius = gsk_cairo_blur_compute_pixels (shadow1->radius / 2.0);
+      clip_radius = gsk_cairo_blur_compute_pixels (shadow1->radius);
       top = MAX (top, ceil (clip_radius - shadow1->offset.y));
       right = MAX (right, ceil (clip_radius + shadow1->offset.x));
       bottom = MAX (bottom, ceil (clip_radius + shadow1->offset.y));
@@ -174,7 +178,7 @@ gsk_shadow_node_get_bounds (GskShadowNode *self,
 
   for (i = 0; i < self->n_shadows; i++)
     {
-      float clip_radius = gsk_cairo_blur_compute_pixels (self->shadows[i].radius / 2.0);
+      float clip_radius = gsk_cairo_blur_compute_pixels (self->shadows[i].radius);
       top = MAX (top, clip_radius - self->shadows[i].offset.y);
       right = MAX (right, clip_radius + self->shadows[i].offset.x);
       bottom = MAX (bottom, clip_radius + self->shadows[i].offset.y);
@@ -323,7 +327,6 @@ gsk_shadow_node_new2 (GskRenderNode        *child,
   node->is_hdr = is_hdr;
   node->isolates_background = TRUE;
   node->contains_subsurface_node = gsk_render_node_contains_subsurface_node (child);
-  node->contains_copy_paste_node = gsk_render_node_contains_copy_paste_node (child);
   node->contains_paste_node = gsk_render_node_contains_paste_node (child);
   node->needs_blending = TRUE;
 

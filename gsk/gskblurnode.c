@@ -18,7 +18,7 @@
 
 #include "config.h"
 
-#include "gskblurnode.h"
+#include "gskblurnodeprivate.h"
 
 #include "gskrendernodeprivate.h"
 #include "gskrectprivate.h"
@@ -36,7 +36,7 @@ struct _GskBlurNode
   GskRenderNode render_node;
 
   GskRenderNode *child;
-  float radius;
+  graphene_size_t sigma; /* std deviation */
 };
 
 static void
@@ -50,22 +50,48 @@ gsk_blur_node_finalize (GskRenderNode *node)
   parent_class->finalize (node);
 }
 
+static int
+cairo_image_surface_get_n_channels (cairo_surface_t *surface)
+{
+  switch (cairo_image_surface_get_format (surface))
+  {
+    case CAIRO_FORMAT_ARGB32:
+      return 4;
+
+    case CAIRO_FORMAT_A8:
+      return 1;
+
+    case CAIRO_FORMAT_RGB24:
+    case CAIRO_FORMAT_A1:
+    case CAIRO_FORMAT_RGB16_565:
+    case CAIRO_FORMAT_RGB30:
+    case CAIRO_FORMAT_RGB96F:
+    case CAIRO_FORMAT_RGBA128F:
+    case CAIRO_FORMAT_INVALID:
+    default:
+      g_assert_not_reached ();
+      return 0;
+  }
+}
+
 static void
 blur_once (cairo_surface_t *src,
            cairo_surface_t *dest,
-           int radius,
-           guchar *div_kernel_size)
+           int              hradius,
+           int              vradius,
+           float            ha,
+           float            va)
 {
   int width, height, src_rowstride, dest_rowstride, n_channels;
-  guchar *p_src, *p_dest, *c1, *c2;
-  int x, y, i, i1, i2, width_minus_1, height_minus_1, radius_plus_1;
-  int r, g, b, a;
+  guchar *p_src, *p_dest, *c1, *c11, *c2, *c22;
+  int x, y, c, i, i1, i11, i2, i22, width_minus_1, height_minus_1;
+  float v[4];
   guchar *p_dest_row, *p_dest_col;
+  float weight;
 
   width = cairo_image_surface_get_width (src);
   height = cairo_image_surface_get_height (src);
-  n_channels = 4;
-  radius_plus_1 = radius + 1;
+  n_channels = cairo_image_surface_get_n_channels (src);
 
   /* horizontal blur */
   p_src = cairo_image_surface_get_data (src);
@@ -73,46 +99,59 @@ blur_once (cairo_surface_t *src,
   src_rowstride = cairo_image_surface_get_stride (src);
   dest_rowstride = cairo_image_surface_get_stride (dest);
 
+  weight = 1. / (2. * hradius + 1. + 2. * ha);
+
   width_minus_1 = width - 1;
   for (y = 0; y < height; y++)
     {
       /* calc the initial sums of the kernel */
-      r = g = b = a = 0;
-      for (i = -radius; i <= radius; i++)
+      v[0] = v[1] = v[2] = v[3] = 0;
+      if (ha > 0)
+        {
+          c1 = p_src + (CLAMP (-hradius - 1, 0, width_minus_1) * n_channels);
+          c2 = p_src + (CLAMP (hradius + 1, 0, width_minus_1) * n_channels);
+          for (c = 0; c < n_channels; c++)
+            v[c] = (c1[c] + c2[c]) * ha;
+        }
+      for (i = -hradius; i <= hradius; i++)
         {
           c1 = p_src + (CLAMP (i, 0, width_minus_1) * n_channels);
-          r += c1[0];
-          g += c1[1];
-          b += c1[2];
-          a += c1[3];
+          for (c = 0; c < n_channels; c++)
+            v[c] += c1[c];
         }
       p_dest_row = p_dest;
       for (x = 0; x < width; x++)
         {
           /* set as the mean of the kernel */
-          p_dest_row[0] = div_kernel_size[r];
-          p_dest_row[1] = div_kernel_size[g];
-          p_dest_row[2] = div_kernel_size[b];
-          p_dest_row[3] = div_kernel_size[a];
+          for (c = 0; c < n_channels; c++)
+            p_dest_row[c] = roundf (v[c] * weight);
           p_dest_row += n_channels;
 
-          /* the pixel to add to the kernel */
-          i1 = x + radius_plus_1;
+          /* the pixels to add to the kernel */
+          i11 = x + hradius + 2;
+          if (i11 > width_minus_1)
+            i11 = width_minus_1;
+          c11 = p_src + (i11 * n_channels);
+
+          i1 = x + hradius + 1;
           if (i1 > width_minus_1)
             i1 = width_minus_1;
           c1 = p_src + (i1 * n_channels);
 
-          /* the pixel to remove from the kernel */
-          i2 = x - radius;
+          /* the pixels to remove from the kernel */
+          i22 = x - hradius - 1;
+          if (i22 < 0)
+            i22 = 0;
+          c22 = p_src + (i22 * n_channels);
+
+          i2 = x - hradius;
           if (i2 < 0)
             i2 = 0;
           c2 = p_src + (i2 * n_channels);
 
           /* calc the new sums of the kernel */
-          r += c1[0] - c2[0];
-          g += c1[1] - c2[1];
-          b += c1[2] - c2[2];
-          a += c1[3] - c2[3];
+          for (c = 0; c < n_channels; c++)
+            v[c] += c11[c] * ha + c1[c] * (1 - ha) - c22[c] * ha - c2[c] * (1 - ha);
         }
 
       p_src += src_rowstride;
@@ -125,47 +164,60 @@ blur_once (cairo_surface_t *src,
   src_rowstride = cairo_image_surface_get_stride (dest);
   dest_rowstride = cairo_image_surface_get_stride (src);
 
+  weight = 1. / (2. * vradius + 1. + 2. * va);
+
   height_minus_1 = height - 1;
   for (x = 0; x < width; x++)
     {
       /* calc the initial sums of the kernel */
-      r = g = b = a = 0;
-      for (i = -radius; i <= radius; i++)
+      v[0] = v[1] = v[2] = v[3] = 0;
+      if (va > 0)
+        {
+          c1 = p_src + (CLAMP (-vradius - 1, 0, height_minus_1) * src_rowstride);
+          c2 = p_src + (CLAMP (vradius + 1, 0, height_minus_1) * src_rowstride);
+          for (c = 0; c < n_channels; c++)
+            v[c] = (c1[c] + c2[c]) * va;
+        }
+      for (i = -vradius; i <= vradius; i++)
         {
           c1 = p_src + (CLAMP (i, 0, height_minus_1) * src_rowstride);
-          r += c1[0];
-          g += c1[1];
-          b += c1[2];
-          a += c1[3];
+          for (c = 0; c < n_channels; c++)
+            v[c] += c1[c];
         }
 
       p_dest_col = p_dest;
       for (y = 0; y < height; y++)
         {
           /* set as the mean of the kernel */
-
-          p_dest_col[0] = div_kernel_size[r];
-          p_dest_col[1] = div_kernel_size[g];
-          p_dest_col[2] = div_kernel_size[b];
-          p_dest_col[3] = div_kernel_size[a];
+          for (c = 0; c < n_channels; c++)
+            p_dest_col[c] = roundf (v[c] * weight);
           p_dest_col += dest_rowstride;
 
-          /* the pixel to add to the kernel */
-          i1 = y + radius_plus_1;
+          /* the pixels to add to the kernel */
+          i11 = y + vradius + 2;
+          if (i11 > height_minus_1)
+            i11 = height_minus_1;
+          c11 = p_src + (i11 * src_rowstride);
+
+          i1 = y + vradius + 1;
           if (i1 > height_minus_1)
             i1 = height_minus_1;
           c1 = p_src + (i1 * src_rowstride);
 
-          /* the pixel to remove from the kernel */
-          i2 = y - radius;
+          /* the pixels to remove from the kernel */
+          i22 = y - vradius - 1;
+          if (i22 < 0)
+            i22 = 0;
+          c22 = p_src + (i22 * src_rowstride);
+
+          i2 = y - vradius;
           if (i2 < 0)
             i2 = 0;
           c2 = p_src + (i2 * src_rowstride);
+
           /* calc the new sums of the kernel */
-          r += c1[0] - c2[0];
-          g += c1[1] - c2[1];
-          b += c1[2] - c2[2];
-          a += c1[3] - c2[3];
+          for (c = 0; c < n_channels; c++)
+            v[c] += c11[c] * va + c1[c] * (1 - va) - c22[c] * va - c2[c] * (1 - va);
         }
 
       p_src += n_channels;
@@ -173,31 +225,61 @@ blur_once (cairo_surface_t *src,
     }
 }
 
+/* Formulas taken from Gwosdek et al,
+ * Theoretical Foundations of Gaussian Convolution by Extended Box Filtering,
+ * https://www.mia.uni-saarland.de/Publications/gwosdek-ssvm11.pdf
+ */
 static void
-blur_image_surface (cairo_surface_t *surface, int radius, int iterations)
+compute_fraction (float  sigma,
+                  int    iterations,
+                  int   *radius,
+                  float *frac)
 {
-  int kernel_size;
-  int i;
-  guchar *div_kernel_size;
+  int l;
+  float q, a;
+
+  if (sigma == 0)
+    {
+      *radius = 0;
+      *frac = 0;
+      return;
+    }
+
+  q = sigma * sigma / iterations;
+  l = (int) floorf ((sqrtf (12 * q + 1) - 1) / 2);
+  a = (2 * l + 1)*(l*(l + 1) - 3 * q) / (6 * (q - (l + 1)*(l + 1)));
+
+  *radius = l;
+  *frac = a;
+}
+
+void
+gsk_blur_image_surface (cairo_surface_t       *surface,
+                        const graphene_size_t *sigma,
+                        int                    iterations)
+{
   cairo_surface_t *tmp;
-  int width, height;
+  float hfrac, vfrac;
+  int hradius, vradius;
 
-  g_assert (radius >= 0);
+  cairo_surface_flush (surface);
 
-  width = cairo_image_surface_get_width (surface);
-  height = cairo_image_surface_get_height (surface);
-  tmp = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
+  tmp = cairo_image_surface_create (cairo_image_surface_get_format (surface),
+                                    cairo_image_surface_get_width (surface),
+                                    cairo_image_surface_get_height (surface));
 
-  kernel_size = 2 * radius + 1;
-  div_kernel_size = g_new (guchar, 256 * kernel_size);
-  for (i = 0; i < 256 * kernel_size; i++)
-    div_kernel_size[i] = (guchar) (i / kernel_size);
+  compute_fraction (sigma->width, iterations, &hradius, &hfrac);
+  compute_fraction (sigma->height, iterations, &vradius, &vfrac);
+
+  g_assert (hradius >= 0);
+  g_assert (vradius >= 0);
 
   while (iterations-- > 0)
-    blur_once (surface, tmp, radius, div_kernel_size);
+    blur_once (surface, tmp, hradius, vradius, hfrac, vfrac);
 
-  g_free (div_kernel_size);
   cairo_surface_destroy (tmp);
+
+  cairo_surface_mark_dirty (surface);
 }
 
 static void
@@ -209,31 +291,32 @@ gsk_blur_node_draw (GskRenderNode *node,
   cairo_surface_t *surface;
   cairo_t *cr2;
   graphene_rect_t blur_bounds;
-  double clip_radius;
+  double hclip_radius, vclip_radius;
 
-  clip_radius = gsk_cairo_blur_compute_pixels (0.5 * self->radius);
+  hclip_radius = gsk_cairo_blur_compute_pixels (self->sigma.width);
+  vclip_radius = gsk_cairo_blur_compute_pixels (self->sigma.height);
 
   /* We need to extend the clip by the blur radius
-   * so we can blur pixels in that region */
+   * so we can blur pixels in that region
+   */
   _graphene_rect_init_from_clip_extents (&blur_bounds, cr);
-  graphene_rect_inset (&blur_bounds, - clip_radius, - clip_radius);
+  graphene_rect_inset (&blur_bounds, - hclip_radius, - vclip_radius);
   if (!gsk_rect_intersection (&blur_bounds, &node->bounds, &blur_bounds))
     return;
+  if (!gsk_cairo_rect_snap (cr, &blur_bounds, GSK_RECT_SNAP_GROW, &blur_bounds))
+    return;
 
-  surface = cairo_surface_create_similar_image (cairo_get_target (cr),
-                                                CAIRO_FORMAT_ARGB32,
-                                                ceil (blur_bounds.size.width),
-                                                ceil (blur_bounds.size.height));
-  cairo_surface_set_device_offset (surface,
-                                   - blur_bounds.origin.x,
-                                   - blur_bounds.origin.y);
+  surface = gdk_cairo_create_similar_image (cr,
+                                            CAIRO_FORMAT_ARGB32,
+                                            &blur_bounds);
+  g_assert (cairo_image_surface_get_width (surface) > 0);
+  g_assert (cairo_image_surface_get_height (surface) > 0);
 
   cr2 = cairo_create (surface);
   gsk_render_node_draw_full (self->child, cr2, data);
   cairo_destroy (cr2);
 
-  blur_image_surface (surface, (int) ceil (0.5 * self->radius), 3);
-  cairo_surface_mark_dirty (surface);
+  gsk_blur_image_surface (surface, &self->sigma, 3);
 
   cairo_set_source_surface (cr, surface, 0, 0);
   cairo_rectangle (cr,
@@ -252,13 +335,14 @@ gsk_blur_node_diff (GskRenderNode *node1,
   GskBlurNode *self1 = (GskBlurNode *) node1;
   GskBlurNode *self2 = (GskBlurNode *) node2;
 
-  if (self1->radius == self2->radius)
+  if (gsk_size_equal (&self1->sigma, &self2->sigma))
     {
       cairo_rectangle_int_t rect;
       cairo_region_t *sub;
-      int i, n, clip_radius;
+      int i, n;
+      graphene_size_t padding;
 
-      clip_radius = ceil (gsk_cairo_blur_compute_pixels (self1->radius / 2.0));
+      gsk_blur_node_get_padding (&self1->sigma, &padding);
       sub = cairo_region_create ();
       gsk_render_node_diff (self1->child, self2->child, &(GskDiffData) { sub, data->copies, data->surface });
 
@@ -266,10 +350,10 @@ gsk_blur_node_diff (GskRenderNode *node1,
       for (i = 0; i < n; i++)
         {
           cairo_region_get_rectangle (sub, i, &rect);
-          rect.x -= clip_radius;
-          rect.y -= clip_radius;
-          rect.width += 2 * clip_radius;
-          rect.height += 2 * clip_radius;
+          rect.x -= ceilf (padding.width);
+          rect.y -= ceilf (padding.height);
+          rect.width += 2 * ceilf (padding.width);
+          rect.height += 2 * ceilf (padding.height);
           cairo_region_union_rectangle (data->region, &rect);
         }
       cairo_region_destroy (sub);
@@ -291,9 +375,11 @@ gsk_blur_node_render_opacity (GskRenderNode  *node,
 
   if (!gsk_rect_is_empty (&child_data.opaque))
     {
-      float clip_radius = gsk_cairo_blur_compute_pixels (self->radius / 2.0);
+      graphene_size_t padding;
 
-      graphene_rect_inset (&child_data.opaque, clip_radius, clip_radius);
+      gsk_blur_node_get_padding (&self->sigma, &padding);
+
+      graphene_rect_inset (&child_data.opaque, padding.width, padding.height);
 
       if (!gsk_rect_is_empty (&child_data.opaque))
         {
@@ -331,7 +417,7 @@ gsk_blur_node_replay (GskRenderNode   *node,
   if (child == self->child)
     result = gsk_render_node_ref (node);
   else
-    result = gsk_blur_node_new (child, self->radius);
+    result = gsk_blur_node_new2 (child, &self->sigma);
 
   gsk_render_node_unref (child);
 
@@ -356,6 +442,50 @@ gsk_blur_node_class_init (gpointer g_class,
 
 GSK_DEFINE_RENDER_NODE_TYPE (GskBlurNode, gsk_blur_node)
 
+/*<private>
+ * gsk_blur_node_new2:
+ * @child: the child node to blur
+ * @sigma: the standard deviation of the gaussian blur.
+ *   Must be non-negative, but may be 0.
+ *
+ * Creates a render node that blurs the child using a gaussian
+ * blur with the given standard deviation, which may differ in the
+ * horizontal and vertical direction.
+ *
+ * Returns: (transfer full) (type GskBlurNode): a new `GskRenderNode`
+ */
+GskRenderNode *
+gsk_blur_node_new2 (GskRenderNode         *child,
+                    const graphene_size_t *sigma)
+{
+  GskBlurNode *self;
+  GskRenderNode *node;
+  graphene_size_t padding;
+
+  g_return_val_if_fail (GSK_IS_RENDER_NODE (child), NULL);
+  g_return_val_if_fail (sigma->width >= 0, NULL);
+  g_return_val_if_fail (sigma->height >= 0, NULL);
+
+  self = gsk_render_node_alloc (GSK_TYPE_BLUR_NODE);
+  node = (GskRenderNode *) self;
+
+  self->child = gsk_render_node_ref (child);
+  self->sigma = *sigma;
+
+  gsk_blur_node_get_padding (&self->sigma, &padding);
+
+  gsk_rect_init_from_rect (&node->bounds, &child->bounds);
+  graphene_rect_inset (&self->render_node.bounds, - padding.width, - padding.height);
+
+  node->preferred_depth = gsk_render_node_get_preferred_depth (child);
+  node->is_hdr = gsk_render_node_is_hdr (child);
+  node->isolates_background = TRUE;
+  node->contains_subsurface_node = gsk_render_node_contains_subsurface_node (child);
+  node->contains_paste_node = gsk_render_node_contains_paste_node (child);
+
+  return node;
+}
+
 /**
  * gsk_blur_node_new:
  * @child: the child node to blur
@@ -363,38 +493,15 @@ GSK_DEFINE_RENDER_NODE_TYPE (GskBlurNode, gsk_blur_node)
  *
  * Creates a render node that blurs the child.
  *
+ * The blur radius should be set to 2x the standard deviation.
+ *
  * Returns: (transfer full) (type GskBlurNode): a new `GskRenderNode`
  */
 GskRenderNode *
 gsk_blur_node_new (GskRenderNode *child,
                    float          radius)
 {
-  GskBlurNode *self;
-  GskRenderNode *node;
-  float clip_radius;
-
-  g_return_val_if_fail (GSK_IS_RENDER_NODE (child), NULL);
-  g_return_val_if_fail (radius >= 0, NULL);
-
-  self = gsk_render_node_alloc (GSK_TYPE_BLUR_NODE);
-  node = (GskRenderNode *) self;
-
-  self->child = gsk_render_node_ref (child);
-  self->radius = radius;
-
-  clip_radius = gsk_cairo_blur_compute_pixels (radius / 2.0);
-
-  gsk_rect_init_from_rect (&node->bounds, &child->bounds);
-  graphene_rect_inset (&self->render_node.bounds, - clip_radius, - clip_radius);
-
-  node->preferred_depth = gsk_render_node_get_preferred_depth (child);
-  node->is_hdr = gsk_render_node_is_hdr (child);
-  node->isolates_background = TRUE;
-  node->contains_subsurface_node = gsk_render_node_contains_subsurface_node (child);
-  node->contains_copy_paste_node = gsk_render_node_contains_copy_paste_node (child);
-  node->contains_paste_node = gsk_render_node_contains_paste_node (child);
-
-  return node;
+  return gsk_blur_node_new2 (child, &GRAPHENE_SIZE_INIT (radius / 2.0, radius / 2.0));
 }
 
 /**
@@ -419,12 +526,63 @@ gsk_blur_node_get_child (const GskRenderNode *node)
  *
  * Retrieves the blur radius of the @node.
  *
+ * The blur radius is 2x the standard deviation of the blur,
+ * which, uhm, don't ask.
+ *
  * Returns: the blur radius
+ *
+ * Deprecated: 4.26: Use [method@Gsk.BlurNode.get_blur_radius] to
+ *   get the separate horizontal and vertical radius.
+ *   And to not get confused by this function multiplying the std
+ *   deviation by 2.
  */
 float
 gsk_blur_node_get_radius (const GskRenderNode *node)
 {
   const GskBlurNode *self = (const GskBlurNode *) node;
 
-  return self->radius;
+  return MAX (self->sigma.width, self->sigma.height) * 2.0;
 }
+
+/**
+ * gsk_blur_node_get_blur_radius:
+ * @node: (type GskBlurNode): a blur `GskRenderNode`
+ *
+ * Retrieves the blur radius of the @node.
+ *
+ * The blur radius is the standard deviation of the blur to apply
+ * in the horizontal and vertical direction respectively.
+ *
+ * Returns: the blur radius
+ *
+ * Since: 4.26
+ */
+const graphene_size_t *
+gsk_blur_node_get_blur_radius (const GskRenderNode *node)
+{
+  const GskBlurNode *self = (const GskBlurNode *) node;
+
+  return &self->sigma;
+}
+
+/*<private>
+ * gsk_blur_get_padding:
+ * @sigma: std deviation of the blur
+ * @out_padding: (out) (caller-allocates): Set to the extra size.
+ *   This value can be identical to the sigma pointer.
+ *
+ * Queries the extra size that should be allocated for blurs with
+ * the given standard deviation.
+ **/
+void
+gsk_blur_node_get_padding (const graphene_size_t  *sigma,
+                           graphene_size_t        *out_padding)
+{
+  /* https://en.wikipedia.org/wiki/68–95–99.7_rule
+   * 99.7% is more than 254/255, so there should be no visible remains
+   * for RGBA8 outside of 3 sigma
+   */
+  out_padding->width = 3 * sigma->width;
+  out_padding->height = 3 * sigma->height;
+}
+

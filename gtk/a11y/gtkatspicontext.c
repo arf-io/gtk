@@ -22,6 +22,7 @@
 
 #include "gtkatspicontextprivate.h"
 
+#include "gdk/gdkprofilerprivate.h"
 #include "gtkaccessibleprivate.h"
 #include "gtkaccessibletextprivate.h"
 
@@ -56,6 +57,7 @@
 #include "gtktextview.h"
 #include "gtktypebuiltins.h"
 #include "gtkwindow.h"
+#include "gtkaccessiblechildindexprivate.h"
 #include "gtklabel.h"
 
 #include <gio/gio.h>
@@ -196,7 +198,11 @@ collect_states (GtkAtSpiContext    *self,
       value = gtk_at_context_get_accessible_property (ctx, GTK_ACCESSIBLE_PROPERTY_MULTI_LINE);
       if (gtk_boolean_accessible_value_get (value))
         set_atspi_state (&states, ATSPI_STATE_MULTI_LINE);
+      else
+        set_atspi_state (&states, ATSPI_STATE_SINGLE_LINE);
     }
+  else
+    set_atspi_state (&states, ATSPI_STATE_SINGLE_LINE);
 
   if (gtk_at_context_has_accessible_state (ctx, GTK_ACCESSIBLE_STATE_BUSY))
     {
@@ -390,24 +396,38 @@ static int
 get_index_in (GtkAccessible *parent,
               GtkAccessible *child)
 {
+  int indexed;
+
   if (parent == NULL)
     return -1;
 
+  if (GTK_IS_WIDGET (parent) && GTK_IS_WIDGET (child))
+    {
+      indexed = gtk_widget_get_accessible_child_index (GTK_WIDGET (parent),
+                                                       GTK_WIDGET (child));
+      if (indexed >= 0)
+        return indexed;
+    }
+
   guint res = 0;
   GtkAccessible *candidate;
-  for (candidate = gtk_accessible_get_first_accessible_child (parent);
-       candidate != NULL;
-       candidate = gtk_accessible_get_next_accessible_sibling (candidate))
+  candidate = gtk_accessible_get_first_accessible_child (parent);
+  while (candidate != NULL)
     {
-      g_object_unref (candidate);
+      GtkAccessible *next;
 
       if (candidate == child)
-        return res;
+        {
+          g_object_unref (candidate);
+          return res;
+        }
 
-      if (!gtk_accessible_should_present (candidate))
-        continue;
+      if (gtk_accessible_should_present (candidate))
+        res++;
 
-      res++;
+      next = gtk_accessible_get_next_accessible_sibling (candidate);
+      g_object_unref (candidate);
+      candidate = next;
     }
 
   return -1;
@@ -443,15 +463,16 @@ get_index_in_toplevels (GtkWidget *widget)
     {
       window = g_list_model_get_item (toplevels, i);
 
-      g_object_unref (window);
-
       if (window == widget)
-        return idx;
+        {
+          g_object_unref (window);
+          return idx;
+        }
 
-      if (!gtk_accessible_should_present (GTK_ACCESSIBLE (window)))
-        continue;
+      if (gtk_accessible_should_present (GTK_ACCESSIBLE (window)))
+        idx += 1;
 
-      idx += 1;
+      g_object_unref (window);
     }
 
   return -1;
@@ -674,23 +695,29 @@ handle_accessible_method (GDBusConnection       *connection,
 
       presentable_idx = 0;
 
-      for (child = gtk_accessible_get_first_accessible_child (accessible);
-           child != NULL;
-           child = gtk_accessible_get_next_accessible_sibling (child))
+      child = gtk_accessible_get_first_accessible_child (accessible);
+      while (child != NULL)
         {
+          GtkAccessible *next;
+
+          if (gtk_accessible_should_present (child))
+            {
+              if (presentable_idx == idx)
+                break;
+
+              presentable_idx += 1;
+            }
+
+          next = gtk_accessible_get_next_accessible_sibling (child);
           g_object_unref (child);
-
-          if (!gtk_accessible_should_present (child))
-            continue;
-
-          if (presentable_idx == idx)
-            break;
-
-          presentable_idx += 1;
+          child = next;
         }
 
       if (child != NULL)
-        context = gtk_accessible_get_at_context (child);
+        {
+          context = gtk_accessible_get_at_context (child);
+          g_object_unref (child);
+        }
 
       if (context == NULL)
         {
@@ -723,26 +750,29 @@ handle_accessible_method (GDBusConnection       *connection,
           g_variant_builder_add (&builder, "@(so)", ref);
         }
 
-      for (child = gtk_accessible_get_first_accessible_child (accessible);
-           child != NULL;
-           child = gtk_accessible_get_next_accessible_sibling (child))
+      child = gtk_accessible_get_first_accessible_child (accessible);
+      while (child != NULL)
         {
+          GtkAccessible *next;
+
+          if (gtk_accessible_should_present (child))
+            {
+              GtkATContext *context = gtk_accessible_get_at_context (child);
+
+              /* Realize the child ATContext in order to get its ref */
+              gtk_at_context_realize (context);
+
+              GVariant *ref = gtk_at_spi_context_to_ref (GTK_AT_SPI_CONTEXT (context));
+
+              if (ref != NULL)
+                g_variant_builder_add (&builder, "@(so)", ref);
+
+              g_object_unref (context);
+            }
+
+          next = gtk_accessible_get_next_accessible_sibling (child);
           g_object_unref (child);
-
-          if (!gtk_accessible_should_present (child))
-            continue;
-
-          GtkATContext *context = gtk_accessible_get_at_context (child);
-
-          /* Realize the child ATContext in order to get its ref */
-          gtk_at_context_realize (context);
-
-          GVariant *ref = gtk_at_spi_context_to_ref (GTK_AT_SPI_CONTEXT (context));
-
-          if (ref != NULL)
-            g_variant_builder_add (&builder, "@(so)", ref);
-
-          g_object_unref (context);
+          child = next;
         }
 
       g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a(so))", &builder));
@@ -1027,9 +1057,12 @@ gtk_at_spi_context_state_change (GtkATContext                *ctx,
   GtkAtSpiContext *self = GTK_AT_SPI_CONTEXT (ctx);
   GtkAccessible *accessible = gtk_at_context_get_accessible (ctx);
   GtkAccessibleValue *value;
+  gint64 before;
 
   if (GTK_IS_WIDGET (accessible) && !gtk_widget_get_realized (GTK_WIDGET (accessible)))
     return;
+
+  before = GDK_PROFILER_CURRENT_TIME;
 
   if (changed_states & GTK_ACCESSIBLE_STATE_CHANGE_HIDDEN)
     {
@@ -1257,6 +1290,9 @@ gtk_at_spi_context_state_change (GtkATContext                *ctx,
                              "accessible-help-text",
                              g_variant_new_string (gtk_string_accessible_value_get (value)));
     }
+
+  if (before != 0)
+    gdk_profiler_end_mark (before, "AT-SPI state change", NULL);
 }
 
 static void
@@ -1265,6 +1301,7 @@ gtk_at_spi_context_platform_change (GtkATContext                *ctx,
 {
   GtkAtSpiContext *self = GTK_AT_SPI_CONTEXT (ctx);
   GtkAccessible *accessible = gtk_at_context_get_accessible (ctx);
+  gint64 before;
 
   /* Do not emit state changes for unrealized widgets; this may happen during
    * construction, but since the widget is not realized, there's nothing to be
@@ -1272,6 +1309,8 @@ gtk_at_spi_context_platform_change (GtkATContext                *ctx,
    */
   if (GTK_IS_WIDGET (accessible) && !gtk_widget_get_realized (GTK_WIDGET (accessible)))
     return;
+
+  before = GDK_PROFILER_CURRENT_TIME;
 
   if (changed_platform & GTK_ACCESSIBLE_PLATFORM_CHANGE_FOCUSABLE)
     {
@@ -1304,6 +1343,9 @@ gtk_at_spi_context_platform_change (GtkATContext                *ctx,
             emit_window_event (self, "Deactivate");
         }
     }
+
+  if (before != 0)
+    gdk_profiler_end_mark (before, "AT-SPI platform change", NULL);
 }
 
 static void
@@ -1324,9 +1366,12 @@ gtk_at_spi_context_child_change (GtkATContext             *ctx,
   GtkAtSpiContext *self = GTK_AT_SPI_CONTEXT (ctx);
   GtkAccessible *accessible = gtk_at_context_get_accessible (ctx);
   GtkATContext *child_context = gtk_accessible_get_at_context (child);
+  gint64 before;
 
   if (child_context == NULL)
     return;
+
+  before = GDK_PROFILER_CURRENT_TIME;
 
   GtkAccessible *parent = gtk_accessible_get_accessible_parent (child);
   int idx = 0;
@@ -1360,6 +1405,9 @@ gtk_at_spi_context_child_change (GtkATContext             *ctx,
                            GTK_ACCESSIBLE_CHILD_STATE_REMOVED);
 
   g_object_unref (child_context);
+
+  if (before != 0)
+    gdk_profiler_end_mark (before, "AT-SPI child change", NULL);
 }
 /* }}} */
 /* {{{ D-Bus Registration */
@@ -1372,13 +1420,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
 
   g_variant_builder_add (&interfaces, "s", atspi_accessible_interface.name);
   self->registration_ids[self->n_registered_objects] =
-      g_dbus_connection_register_object (self->connection,
-                                         self->context_path,
-                                         (GDBusInterfaceInfo *) &atspi_accessible_interface,
-                                         &accessible_vtable,
-                                         self,
-                                         NULL,
-                                         NULL);
+      gtk_at_spi_register_object (self->connection,
+                                  self->context_path,
+                                  (GDBusInterfaceInfo *) &atspi_accessible_interface,
+                                  &accessible_vtable,
+                                  self,
+                                  NULL,
+                                  NULL);
   self->n_registered_objects++;
 
   vtable = gtk_atspi_get_component_vtable (accessible);
@@ -1386,13 +1434,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_component_interface.name);
       self->registration_ids[self->n_registered_objects] =
-          g_dbus_connection_register_object (self->connection,
-                                             self->context_path,
-                                             (GDBusInterfaceInfo *) &atspi_component_interface,
-                                             vtable,
-                                             self,
-                                             NULL,
-                                             NULL);
+          gtk_at_spi_register_object (self->connection,
+                                      self->context_path,
+                                      (GDBusInterfaceInfo *) &atspi_component_interface,
+                                      vtable,
+                                      self,
+                                      NULL,
+                                      NULL);
       self->n_registered_objects++;
     }
 
@@ -1401,13 +1449,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_text_interface.name);
       self->registration_ids[self->n_registered_objects] =
-          g_dbus_connection_register_object (self->connection,
-                                             self->context_path,
-                                             (GDBusInterfaceInfo *) &atspi_text_interface,
-                                             vtable,
-                                             self,
-                                             NULL,
-                                             NULL);
+          gtk_at_spi_register_object (self->connection,
+                                      self->context_path,
+                                      (GDBusInterfaceInfo *) &atspi_text_interface,
+                                      vtable,
+                                      self,
+                                      NULL,
+                                      NULL);
       self->n_registered_objects++;
     }
 
@@ -1416,13 +1464,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_editable_text_interface.name);
       self->registration_ids[self->n_registered_objects] =
-          g_dbus_connection_register_object (self->connection,
-                                             self->context_path,
-                                             (GDBusInterfaceInfo *) &atspi_editable_text_interface,
-                                             vtable,
-                                             self,
-                                             NULL,
-                                             NULL);
+          gtk_at_spi_register_object (self->connection,
+                                      self->context_path,
+                                      (GDBusInterfaceInfo *) &atspi_editable_text_interface,
+                                      vtable,
+                                      self,
+                                      NULL,
+                                      NULL);
       self->n_registered_objects++;
     }
   vtable = gtk_atspi_get_value_vtable (accessible);
@@ -1430,13 +1478,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_value_interface.name);
       self->registration_ids[self->n_registered_objects] =
-          g_dbus_connection_register_object (self->connection,
-                                             self->context_path,
-                                             (GDBusInterfaceInfo *) &atspi_value_interface,
-                                             vtable,
-                                             self,
-                                             NULL,
-                                             NULL);
+          gtk_at_spi_register_object (self->connection,
+                                      self->context_path,
+                                      (GDBusInterfaceInfo *) &atspi_value_interface,
+                                      vtable,
+                                      self,
+                                      NULL,
+                                      NULL);
       self->n_registered_objects++;
     }
 
@@ -1449,13 +1497,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_selection_interface.name);
       self->registration_ids[self->n_registered_objects] =
-          g_dbus_connection_register_object (self->connection,
-                                             self->context_path,
-                                             (GDBusInterfaceInfo *) &atspi_selection_interface,
-                                             vtable,
-                                             self,
-                                             NULL,
-                                             NULL);
+          gtk_at_spi_register_object (self->connection,
+                                      self->context_path,
+                                      (GDBusInterfaceInfo *) &atspi_selection_interface,
+                                      vtable,
+                                      self,
+                                      NULL,
+                                      NULL);
       self->n_registered_objects++;
     }
 
@@ -1464,13 +1512,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_action_interface.name);
       self->registration_ids[self->n_registered_objects] =
-        g_dbus_connection_register_object (self->connection,
-                                           self->context_path,
-                                           (GDBusInterfaceInfo *) &atspi_action_interface,
-                                           vtable,
-                                           self,
-                                           NULL,
-                                           NULL);
+        gtk_at_spi_register_object (self->connection,
+                                    self->context_path,
+                                    (GDBusInterfaceInfo *) &atspi_action_interface,
+                                    vtable,
+                                    self,
+                                    NULL,
+                                    NULL);
       self->n_registered_objects++;
     }
 
@@ -1479,13 +1527,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_hypertext_interface.name);
       self->registration_ids[self->n_registered_objects] =
-        g_dbus_connection_register_object (self->connection,
-                                           self->context_path,
-                                           (GDBusInterfaceInfo *) &atspi_hypertext_interface,
-                                           vtable,
-                                           self,
-                                           NULL,
-                                           NULL);
+        gtk_at_spi_register_object (self->connection,
+                                    self->context_path,
+                                    (GDBusInterfaceInfo *) &atspi_hypertext_interface,
+                                    vtable,
+                                    self,
+                                    NULL,
+                                    NULL);
       self->n_registered_objects++;
     }
 
@@ -1494,13 +1542,13 @@ gtk_at_spi_context_register_object (GtkAtSpiContext *self)
     {
       g_variant_builder_add (&interfaces, "s", atspi_hyperlink_interface.name);
       self->registration_ids[self->n_registered_objects] =
-        g_dbus_connection_register_object (self->connection,
-                                           self->context_path,
-                                           (GDBusInterfaceInfo *) &atspi_hyperlink_interface,
-                                           vtable,
-                                           self,
-                                           NULL,
-                                           NULL);
+        gtk_at_spi_register_object (self->connection,
+                                    self->context_path,
+                                    (GDBusInterfaceInfo *) &atspi_hyperlink_interface,
+                                    vtable,
+                                    self,
+                                    NULL,
+                                    NULL);
       self->n_registered_objects++;
     }
 
@@ -1745,6 +1793,7 @@ gtk_at_spi_context_update_text_contents (GtkATContext *context,
                                          unsigned int end)
 {
   GtkAtSpiContext *self = GTK_AT_SPI_CONTEXT (context);
+  gint64 before;
 
   if (self->connection == NULL || !gtk_at_spi_root_has_event_listeners (self->root))
     return;
@@ -1752,6 +1801,8 @@ gtk_at_spi_context_update_text_contents (GtkATContext *context,
   GtkAccessible *accessible = gtk_at_context_get_accessible (context);
   if (!GTK_IS_ACCESSIBLE_TEXT (accessible))
     return;
+
+  before = GDK_PROFILER_CURRENT_TIME;
 
   const char *kind = "";
 
@@ -1798,6 +1849,9 @@ gtk_at_spi_context_update_text_contents (GtkATContext *context,
 
 out:
   g_clear_pointer (&contents, g_bytes_unref);
+
+  if (before != 0)
+    gdk_profiler_end_mark (before, "AT-SPI text change", NULL);
 }
 
 static void
@@ -2120,16 +2174,17 @@ gtk_at_spi_context_get_child_count (GtkAtSpiContext *self)
     return 1;
 
   GtkAccessible *child = NULL;
-  for (child = gtk_accessible_get_first_accessible_child (accessible);
-       child != NULL;
-       child = gtk_accessible_get_next_accessible_sibling (child))
+  child = gtk_accessible_get_first_accessible_child (accessible);
+  while (child != NULL)
     {
+      GtkAccessible *next;
+
+      if (gtk_accessible_should_present (child))
+        n_children += 1;
+
+      next = gtk_accessible_get_next_accessible_sibling (child);
       g_object_unref (child);
-
-      if (!gtk_accessible_should_present (child))
-        continue;
-
-      n_children += 1;
+      child = next;
     }
 
   return n_children;

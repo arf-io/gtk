@@ -26,7 +26,7 @@
 #include "gskpathpointprivate.h"
 #include "gskcontourprivate.h"
 
-#include <math.h>
+#include <tgmath.h>
 #include <pango/pangocairo.h>
 
 /**
@@ -160,7 +160,9 @@ gsk_path_builder_ref (GskPathBuilder *self)
   g_return_val_if_fail (self != NULL, NULL);
   g_return_val_if_fail (self->ref_count > 0, NULL);
 
-  self->ref_count += 1;
+  self->ref_count++;
+  if (G_UNLIKELY (self->ref_count == 0))
+    g_error ("refcount overflow");
 
   return self;
 }
@@ -184,10 +186,42 @@ gsk_path_builder_ensure_current (GskPathBuilder *self)
   if (gsk_path_ops_get_size (&self->ops) != 0)
     return;
 
-  self->flags = GSK_PATH_FLAT | GSK_PATH_ZERO_LENGTH;
+  self->flags = GSK_PATH_FLAT | GSK_PATH_ZERO_LENGTH | GSK_PATH_OBTUSE | GSK_PATH_SMOOTH;
 
   gsk_path_ops_append (&self->ops, (gskpathop[1]) { gsk_pathop_encode_index (GSK_PATH_MOVE, 0) });
   gsk_points_append (&self->points, &self->current_point);
+}
+
+static GskPathFlags
+update_angle_flags (GskPathFlags            flags,
+                    const graphene_point_t *a,
+                    const graphene_point_t *b,
+                    const graphene_point_t *c)
+{
+  float x1, y1, x2, y2, r;
+  const float epsilon = 0.0015;
+
+  if ((flags & (GSK_PATH_OBTUSE | GSK_PATH_SMOOTH)) == 0)
+    return flags;
+
+  x1 = a->x - b->x;
+  y1 = a->y - b->y;
+  x2 = c->x - b->x;
+  y2 = c->y - b->y;
+
+  r = x1 * x2 + y1 * y2;
+
+  if (r >= epsilon)
+    {
+      flags &= ~(GSK_PATH_OBTUSE|GSK_PATH_SMOOTH);
+    }
+  else if (flags & GSK_PATH_SMOOTH)
+    {
+      if (fabs (x1 * y2 - x2 * y1) >= epsilon)
+        flags &= ~GSK_PATH_SMOOTH;
+    }
+
+  return flags;
 }
 
 static void
@@ -197,6 +231,27 @@ gsk_path_builder_append_current (GskPathBuilder         *self,
                                  const GskAlignedPoint  *points)
 {
   gsk_path_builder_ensure_current (self);
+
+  switch (op)
+    {
+    case GSK_PATH_MOVE:
+    case GSK_PATH_LINE:
+    case GSK_PATH_CLOSE:
+      break;
+    case GSK_PATH_QUAD:
+    case GSK_PATH_CUBIC:
+    case GSK_PATH_CONIC:
+      self->flags &= ~GSK_PATH_FLAT;
+      break;
+    default:
+      g_assert_not_reached ();
+    }
+
+  if (gsk_points_get_size (&self->points) > 1)
+    self->flags = update_angle_flags (self->flags,
+                                      &gsk_points_get (&self->points, gsk_points_get_size (&self->points) - 2)->pt,
+                                      &gsk_points_get (&self->points, gsk_points_get_size (&self->points) - 1)->pt,
+                                      &points[0].pt);
 
   gsk_path_ops_append (&self->ops, (gskpathop[1]) { gsk_pathop_encode_index (op, gsk_points_get_size (&self->points) - 1) } );
   gsk_points_splice (&self->points, gsk_points_get_size (&self->points), 0, FALSE, points, n_points);
@@ -230,7 +285,14 @@ gsk_path_builder_end_current (GskPathBuilder *self)
               break;
             }
         }
+
+      if (self->flags & GSK_PATH_CLOSED)
+        self->flags = update_angle_flags (self->flags,
+                                          &gsk_points_get (&self->points, gsk_points_get_size (&self->points) - 2)->pt,
+                                          &gsk_points_get (&self->points, 0)->pt,
+                                          &gsk_points_get (&self->points, 1)->pt);
     }
+
   contour = gsk_standard_contour_new (self->flags,
                                       gsk_points_get_data (&self->points),
                                       gsk_points_get_size (&self->points),
@@ -811,6 +873,7 @@ point_is_between (const graphene_point_t *q,
          fabsf (graphene_point_distance (p0, q, NULL, NULL) + graphene_point_distance (p1, q, NULL, NULL) - graphene_point_distance (p0, p1, NULL, NULL)) < 0.001;
 }
 
+G_GNUC_WARN_UNUSED_RESULT
 static gboolean
 bounding_box_corner_between (const GskBoundingBox   *bb,
                              const graphene_point_t *p0,
@@ -917,14 +980,14 @@ gsk_path_builder_cubic_to (GskPathBuilder *self,
               /* Find the intersection of bb with p0 - p1.
                * It must be a corner
                */
-              bounding_box_corner_between (&bb, &p0, &p1, &p);
-              gsk_path_builder_line_to (self, p.x, p.y);
+              if (bounding_box_corner_between (&bb, &p0, &p1, &p))
+                gsk_path_builder_line_to (self, p.x, p.y);
             }
           if (!p2in)
             {
               /* Find the intersection of bb with p2 - p3. */
-              bounding_box_corner_between (&bb, &p3, &p2, &p);
-              gsk_path_builder_line_to (self, p.x, p.y);
+              if (bounding_box_corner_between (&bb, &p3, &p2, &p))
+                gsk_path_builder_line_to (self, p.x, p.y);
             }
           gsk_path_builder_line_to (self, x3, y3);
         }
