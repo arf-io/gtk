@@ -129,10 +129,12 @@ release that `main` ships; every other newer tag belongs to `next` (4.25.x, 4.26
 Upstream's stable series have an even minor number (4.24) and its development series an odd one
 (4.25). Moving `main` to a new series is one deliberate step.
 
-A *release* of the fork is a tag `<upstream tag>-arf-<build>`, for example `4.24.2-arf-3`. Its commit
-has two parents: first the line's previous head, second the upstream tag with the patch commits
-replayed on it (the series). Its content is upstream's tag, plus the patches, plus the fork's own
-files. A line therefore only moves forward (fast-forward) and is never force-pushed.
+A *release* of the fork is a tag `<upstream tag>-arf-<build>`, for example `4.24.2-arf-3`, that a
+line's history bears out: its commit is on the line's first-parent chain and has two parents: first
+the line's previous head, second the upstream tag with the patch commits replayed on it (the
+series). Its content is upstream's tag, plus the patches, plus the fork's own files. A line
+therefore only moves forward (fast-forward) and is never force-pushed. A tag of that form that the
+history does not bear out is a *stray* and releases nothing (the program's model says how it tells).
 
 The first build number for 4.24.2 is 3, because the distribution's GTK 4 package was at version
 `1:4.24.2-2` when the fork began to number releases, and the build number becomes the package release.
