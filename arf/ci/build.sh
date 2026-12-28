@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build this fork's GTK 4 and run the upstream tests of the code its patches touch.
-# For Arch Linux.
+# Build this fork's GTK 4 and run the checks in arf/tests and the upstream tests of
+# the code its patches touch. For Arch Linux.
 #
 #   arf/ci/build.sh --deps        print the packages needed, one per line
 #   arf/ci/build.sh [BUILD_DIR]   configure, compile and test
@@ -13,10 +13,10 @@
 # session bus also use /tmp, and programs /dev/shm). The build does not use the
 # network.
 #
-# Exit status 0 means that the build succeeded and every test that was run passed.
-# A test or a case of one that failed, was skipped or did not run at all gives a
-# non-zero status, unless it is named in `leave_out` or `may_skip` below, with the
-# reason.
+# Exit status 0 means that the build succeeded, the checks in arf/tests passed and
+# every test that was run passed. Checks that failed or did not run give a non-zero
+# status. So does a test or a case of one that failed, was skipped or did not run
+# at all, unless it is named in `leave_out` or `may_skip` below, with the reason.
 
 set -euo pipefail
 
@@ -87,6 +87,10 @@ build=$out/build
 src=$out/src
 cd "$root"
 
+# The check of arf/tests, and whether it has a result yet.
+check=arf/tests/test_distribution.py
+checked=
+
 results=()
 failed=0
 
@@ -100,9 +104,10 @@ summary () {
   echo
   echo '== Summary'
   printf '%s\n' "${results[@]}"
-  echo 'The patches add no test. The tests above are upstream'\''s: they say that the'
-  echo 'patched code builds and does not break GTK where the shell and the look settings'
-  echo 'are absent. They say nothing about what the two patches do where those are there.'
+  echo 'The patches add no upstream test. Those suites say that the patched code builds'
+  echo 'and does not break GTK where the shell and the look settings are absent.'
+  echo 'arf/tests only reads the source text: nothing above runs what the two patches do'
+  echo 'where the shell and the settings are there.'
   if ((failed)); then
     echo 'RESULT: FAILED'
   else
@@ -114,6 +119,7 @@ summary () {
 # A build or setup step failed: no test can run.
 give_up () {
   record FAILED "$1"
+  [[ -n $checked ]] || record 'not run' "$check" "$1 failed"
   local setup suite
   for setup in "${setups[@]}"; do
     for suite in "${suites[@]}"; do
@@ -149,6 +155,21 @@ export PYTHONDONTWRITEBYTECODE=1
 export LANG=C.UTF-8
 export PATH=/usr/bin:$PATH
 unset LC_ALL
+
+# The check of arf/tests, on the copy of the source: it needs no build, so a
+# failure is seen early. Its last line counts what passed; without that line it
+# did not finish.
+echo "== $check"
+checklog=$out/tmp/distribution.log
+status=0
+python3 -B "$check" "$src" 2>&1 | tee "$checklog" || status=$?
+total=$(sed -n 's|^\([0-9]*/[0-9]*\) passed$|\1|p' "$checklog")
+if ((status == 0)) && [[ -n $total ]]; then
+  record passed "$check" "$total"
+else
+  record FAILED "$check" "${total:-it did not finish, status $status}"
+fi
+checked=1
 
 echo '== Configuring'
 # The package (arch-mac-gtk4) builds with the X11, Wayland and Broadway backends;

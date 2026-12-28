@@ -33,7 +33,8 @@ header of GTK changes, so programs built against upstream's GTK 4 run on this on
 ## The modifications
 
 Two patches, listed in the order in which they are applied. The *series* is these patches as commits
-on top of an upstream tag. Neither patch adds a test to this fork.
+on top of an upstream tag. Neither patch adds a test to upstream's suite; the distribution's checks
+of them are in [`arf/tests/`](arf/tests/README.md).
 
 ### The shared row
 
@@ -60,10 +61,11 @@ the protocol, or with no room asked, nothing changes.
   between GDK and GTK. No public symbol.
 - Areas: `gdk/wayland/gdktoplevel-wayland.c`, `gdktitlebarroom-private.h`,
   `gdkdisplay-wayland.c` and `.h`, `gdk/wayland/meson.build`, `gtk/gtkwindowcontrols.c`.
-- No test in this fork. The distribution's test suite has a trial in a headless shell, with a built
+- No test in upstream's suite. [`arf/tests/test_distribution.py`](arf/tests/README.md) reads the
+  style sheet out of this patch's source and compares it with the copy the distribution measures
+  header heights with. The distribution's test suite has a trial in a headless shell, with a built
   mutter fork and this fork, which checks that the room set by the shell is the room GTK is told and
-  that nothing of a program is covered. It also reads the style sheet out of this patch's source and
-  measures that a header sharing the row keeps the row's height.
+  that nothing of a program is covered.
 
 ### The turning highlight
 
@@ -93,9 +95,11 @@ program, and `G_MESSAGES_DEBUG=arch-mac-accent` makes it tell what it does.
 - Building it needs the header `arch_mac_look_clock.h`. The fork carries a copy for its own build job
   at `arf/ci/include/arch_mac_look_clock.h` (added in a following commit, before the first release);
   the distribution's file stays the truth, and a test there keeps the two equal.
-- No test in this fork. The distribution's test suite runs the built library under a headless Wayland
-  compositor: the colour follows the clock, two programs change together, a step starts no
-  transition, and with the mode off the pixels are those of the unpatched library.
+- No test in upstream's suite. [`arf/tests/test_distribution.py`](arf/tests/README.md) only reads
+  that the source names the setting and the shared clock and is built into the library. The
+  distribution's test suite runs the built library under a headless Wayland compositor: the colour
+  follows the clock, two programs change together, a step starts no transition, and with the mode off
+  the pixels are those of the unpatched library.
 
 ## How this fork relates to the others
 

@@ -105,7 +105,8 @@ Put back **all** of the patch's change to that file, including the parts that di
     - The window style class `titlebar-room`.
     - The form of the style sheet in `load_room_style()` in `gtk/gtkwindowcontrols.c`: one
       `css = g_strdup_printf (...)` of string literals and the macros `W` and `HB`, with `%1$u` for
-      the row's height and `height);` as the last argument. A test reads it from the source.
+      the row's height and `height);` as the last argument. `arf/tests/test_distribution.py` reads it
+      from the source and compares it with `arf/tests/fixtures/compact_bars_room.css`.
     - The keys of `org.arch-mac.look`, the variable `ARCH_MAC_NO_ACCENT`, the debug domain
       `arch-mac-accent` and its `colour #rrggbb for <time>` message.
 
@@ -125,14 +126,18 @@ person.
 
 ## Tests
 
-- The patches add no tests in this fork, so a passing build and upstream's tests say little about
-  them. Read the adapted code with extra care.
+- The patches add no upstream test, so a passing build and upstream's tests say little about them.
+  Read the adapted code with extra care.
+- The distribution's checks in `arf/tests/` must pass too (see
+  [arf/tests/README.md](arf/tests/README.md)). They match source text. If the adapted code is right
+  and no longer matches, change the check with the fork's own files and say why; do not remove what
+  it protects.
 - Run upstream's tests (`testsuite/`) that exercise the code you changed.
 - Building needs `arch_mac_look_clock.h` on the compiler's include path; do not edit the fork's copy
   in `arf/ci/include/`, which must stay equal to the distribution's file.
 - Add tests for what your adaptation changed.
 - A test that was skipped has not passed. Report it as skipped.
-- The distribution's test suite checks both patches from outside this fork. Say in the note what was
+- The distribution's test suite runs both patches from outside this fork. Say in the note what was
   not tested.
 - Build and test with the build and test script under `arf/ci/`. Say which tests ran and their results.
 

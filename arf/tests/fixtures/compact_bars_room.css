@@ -1,0 +1,16 @@
+window.titlebar-room headerbar:not(.default-decoration) { min-height: %1$upx; background: transparent; box-shadow: none; }
+window.titlebar-room headerbar:not(.default-decoration) > windowhandle > box, window.titlebar-room toolbarview > .top-bar headerbar > windowhandle > box,
+window.titlebar-room toolbarview > .top-bar .collapse-spacing { padding-top: 0; padding-bottom: 0; }
+window.titlebar-room headerbar:not(.default-decoration) button, window.titlebar-room headerbar:not(.default-decoration) entry { min-height: 24px; margin-top: 0; margin-bottom: 0; padding-top: 2px; padding-bottom: 2px; }
+window.titlebar-room tabbar tabbox { min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
+window.titlebar-room tabbar tab { min-height: 20px; padding-top: 2px; padding-bottom: 2px; }
+window.titlebar-room tabbar .start-action, window.titlebar-room tabbar .end-action { padding-top: 2px; padding-bottom: 2px; }
+window.titlebar-room tabbar .start-action button, window.titlebar-room tabbar .end-action button
+  { min-height: 24px; margin-top: 0; margin-bottom: 0; padding-top: 2px; padding-bottom: 2px; }
+window.titlebar-room .sidebar-pane headerbar:not(.default-decoration) { padding-top: %1$upx; }
+window.titlebar-room.background { background-color: transparent; background-image: linear-gradient(to bottom,
+  color-mix(in srgb, var(--window-bg-color, @theme_bg_color) 68%%, transparent) %1$upx,
+  var(--window-bg-color, @theme_bg_color) %1$upx); }
+window.titlebar-room .sidebar-pane { background-color: transparent; background-image: linear-gradient(to bottom,
+  color-mix(in srgb, var(--sidebar-bg-color, @theme_bg_color) 68%%, transparent) %1$upx,
+  var(--sidebar-bg-color, @theme_bg_color) %1$upx); }

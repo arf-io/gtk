@@ -1,9 +1,10 @@
 # Building and testing the fork
 
-`build.sh` builds this tree with meson and runs the upstream tests that exercise the files the
-patches touch. The patches add no test of their own. It is what the `build` check runs
-([arf-build.yml](../../.github/workflows/arf-build.yml)), in an `archlinux:base-devel` container. On GitHub's runner the job has taken six and a half to
-eight minutes.
+`build.sh` builds this tree with meson and runs the checks in [arf/tests](../tests/README.md) and
+the upstream tests that exercise the files the patches touch. The patches add no upstream test. It is
+what the `build` check runs ([arf-build.yml](../../.github/workflows/arf-build.yml)), in an
+`archlinux:base-devel` container. On GitHub's runner the job has taken six and a half to eight
+minutes.
 
 ## Locally
 
@@ -34,7 +35,11 @@ check casts.
 
 ## What it runs
 
-The meson suites `gtk`, `css`, `gdk`, `a11y` and `reftest` of `testsuite/`, each twice, as
+First the checks of [arf/tests](../tests/README.md), on the copy of the source before it is
+configured: `test_distribution.py` reads what the distribution's packages count on, and is listed
+with the count that passed.
+
+Then the meson suites `gtk`, `css`, `gdk`, `a11y` and `reftest` of `testsuite/`, each twice, as
 upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under Xvfb (setup `x11`).
 
 | Patched file | Tests that exercise it |
@@ -46,17 +51,17 @@ upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under X
 | `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h` | no upstream test beyond what shows a window while the settings schema is absent |
 | `gtk/meson.build` | the build |
 
-It ends with a summary: what was left out or did not pass, then the counts per suite. The status is
-0 only when the build succeeded and everything that was to run passed. A case that was skipped or
-did not run fails the job, unless it is one of those named in `build.sh`. The logs are in
+It ends with a summary: the result of `test_distribution.py`, what was left out or did not pass,
+then the counts per suite. The status is 0 only when the build succeeded and everything that was to
+run passed. A check or a case that was skipped or did not run fails the job, unless it is one of those named in `build.sh`. The logs are in
 `BUILD_DIR/build/meson-logs/`.
 
 ## What a passing run does not say
 
 The container's mutter has no `arf_titlebar_v1` and there is no `org.arch-mac.look` schema. So the
 tests show that the patched code builds and does not break GTK where those are absent. **They do not
-exercise the room in the title bar or the turning highlight.** The distribution's own test suite
-does that, from outside this fork.
+exercise the room in the title bar or the turning highlight**, and `test_distribution.py` only reads
+their source text. The distribution's own test suite runs them, from outside this fork.
 
 ## What it does not run
 
