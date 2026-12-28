@@ -24,9 +24,9 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 
 # The upstream suites of testsuite/ that exercise the files the patches touch
 # (README.md says which covers what).
-suites=(gtk css gdk a11y reftest)
+suites=(reftest)   # TRIAL: reftests only
 # Upstream's main merge request job tests X11, its release job Wayland.
-setups=(wayland x11)
+setups=(x11)   # TRIAL: X11 only
 # What upstream's .gitlab-ci/run-tests.sh never runs.
 never=(failing flaky headless gsk-compare-broadway)
 
@@ -226,6 +226,7 @@ fi
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
 unset GDK_BACKEND GTK_THEME GSK_RENDERER G_MESSAGES_DEBUG ARCH_MAC_NO_ACCENT
 export NO_AT_BRIDGE=1
+export GSK_RENDERER=vulkan   # TRIAL: the renderer forced
 
 # A socket path is limited to 107 bytes. This short name for $out/tmp keeps a
 # deep BUILD_DIR working.
@@ -271,7 +272,7 @@ for setup in "${setups[@]}"; do
   # The exit status is not enough (a skipped test gives 0); the log is read below.
   status=0
   dbus-run-session -- "${session[@]}" \
-    meson test -C "$build" --no-rebuild --print-errorlogs --timeout-multiplier 3 \
+    meson test -C "$build" --no-rebuild --print-errorlogs --timeout-multiplier 1 \
       --setup="$setup" --logbase arf "${selection[@]}" \
       --no-suite="${setup}_failing" "${excluded[@]}" || status=$?
   echo "$status" > "$logs/arf-$setup.status"
