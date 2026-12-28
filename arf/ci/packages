@@ -1,0 +1,52 @@
+# Arch packages needed to build and test this fork's GTK; one per line.
+# `arf/ci/build.sh --deps` prints them. base-devel is assumed.
+
+# Build and run (from the depends and makedepends of the distribution's arch-mac-gtk4
+# package, without what the options left out in build.sh need)
+at-spi2-core
+cairo
+fontconfig
+fribidi
+gdk-pixbuf2
+git
+glib2
+glib2-devel
+graphene
+harfbuzz
+iso-codes
+libdrm
+libepoxy
+libglvnd
+libjpeg-turbo
+libpng
+libtiff
+libx11
+libxcursor
+libxdamage
+libxext
+libxfixes
+libxi
+libxinerama
+libxkbcommon
+libxrandr
+libxrender
+meson
+pango
+python
+sassc
+shaderc
+shared-mime-info
+vulkan-headers
+vulkan-icd-loader
+wayland
+wayland-protocols
+
+# Tests only: the two display servers, the session bus, a Vulkan driver that needs
+# no GPU, fonts and icon themes
+adwaita-icon-theme
+dbus
+hicolor-icon-theme
+mutter
+ttf-dejavu
+vulkan-swrast
+xorg-server-xvfb
