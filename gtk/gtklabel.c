@@ -485,6 +485,8 @@ static void     gtk_label_accessible_init (GtkAccessibleInterface *iface);
 static void     gtk_label_accessible_text_init (GtkAccessibleTextInterface *iface);
 static void     gtk_label_accessible_hypertext_init (GtkAccessibleHypertextInterface *iface);
 
+static void set_layout_width (PangoLayout *layout, int width);
+
 G_DEFINE_TYPE_WITH_CODE (GtkLabel, gtk_label, GTK_TYPE_WIDGET,
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_BUILDABLE,
                                                 gtk_label_buildable_interface_init)
@@ -931,6 +933,50 @@ gtk_label_update_layout_attributes (GtkLabel      *self,
   pango_attr_list_unref (attrs);
 }
 
+/* Marks @found where @attr spaces letters, and takes nothing out of the list */
+static gboolean
+has_letter_spacing (PangoAttribute *attr,
+                    gpointer        found)
+{
+  if (attr->klass->type == PANGO_ATTR_LETTER_SPACING)
+    *(gboolean *) found = TRUE;
+
+  return FALSE;
+}
+
+/* Gives @layout the width @width, in Pango units.
+ *
+ * Pango measures a line without the letter spacing at its two ends, but breaks
+ * and ellipsizes with it, so a spaced line that has exactly the width it asked
+ * for would be broken or cut. Lines that fit are left as they are. Only a spaced
+ * text is laid out a second time, and only in a program that can have the haze
+ * style sheet: every other label costs what it did.
+ */
+static void
+set_layout_width (PangoLayout *layout,
+                  int          width)
+{
+  PangoAttrList *attrs;
+  PangoRectangle logical;
+  gboolean spaced = FALSE;
+
+  pango_layout_set_width (layout, width);
+  if (width <= 0 || !gtk_arf_arch_haze_possible ())
+    return;
+
+  attrs = pango_layout_get_attributes (layout);
+  if (attrs != NULL)
+    pango_attr_list_filter (attrs, has_letter_spacing, &spaced);
+  if (!spaced ||
+      (!pango_layout_is_wrapped (layout) && !pango_layout_is_ellipsized (layout)))
+    return;
+
+  pango_layout_set_width (layout, -1);
+  pango_layout_get_extents (layout, NULL, &logical);
+  if (logical.width > width)
+    pango_layout_set_width (layout, width);
+}
+
 /* A headline is shrunk to its line, except one with a selection or links: the
  * caret, the selection, a link's focus ring and the mouse are all found in the
  * layout at its own size. Such a one is ellipsized instead.
@@ -1086,7 +1132,7 @@ gtk_label_get_measuring_layout (GtkLabel    *self,
     {
       if (existing_layout != self->layout)
         {
-          pango_layout_set_width (existing_layout, width);
+          set_layout_width (existing_layout, width);
           return existing_layout;
         }
 
@@ -1108,7 +1154,7 @@ gtk_label_get_measuring_layout (GtkLabel    *self,
   if (gtk_widget_get_width (GTK_WIDGET (self)) <= 1)
     {
       g_object_ref (self->layout);
-      pango_layout_set_width (self->layout, width);
+      set_layout_width (self->layout, width);
       return self->layout;
     }
 
@@ -1131,7 +1177,7 @@ gtk_label_get_measuring_layout (GtkLabel    *self,
     }
 
   copy = pango_layout_copy (self->layout);
-  pango_layout_set_width (copy, width);
+  set_layout_width (copy, width);
   return copy;
 }
 
@@ -1461,7 +1507,7 @@ gtk_label_size_allocate (GtkWidget *widget,
   if (self->layout)
     {
       if ((self->ellipsize || self->wrap || self->arf_fit) && !gtk_label_shrinks (self))
-        pango_layout_set_width (self->layout, width * PANGO_SCALE);
+        set_layout_width (self->layout, width * PANGO_SCALE);
       else
         pango_layout_set_width (self->layout, -1);
     }
@@ -4494,7 +4540,7 @@ gtk_label_ensure_layout (GtkLabel *self)
     pango_layout_set_height (self->layout, - self->lines);
 
   if ((self->ellipsize || self->wrap || self->arf_fit) && !gtk_label_shrinks (self))
-    pango_layout_set_width (self->layout, gtk_widget_get_width (GTK_WIDGET (self)) * PANGO_SCALE);
+    set_layout_width (self->layout, gtk_widget_get_width (GTK_WIDGET (self)) * PANGO_SCALE);
 
   pango_layout_set_tabs (self->layout, self->tabs);
 }
