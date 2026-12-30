@@ -25,6 +25,9 @@
 #include "config.h"
 #include <string.h>
 #include "gtkframe.h"
+#include "gtkarfarchoutlineprivate.h"
+#include "gtkcssboxesprivate.h"
+#include "gtkcssboxesimplprivate.h"
 #include "gtklabel.h"
 #include "gtkprivate.h"
 #include "gtktypebuiltins.h"
@@ -89,6 +92,8 @@ typedef struct
   GtkWidget *child;
 
   guint has_frame : 1;
+  guint unclipped : 1;          /* overflow is visible for a legend's sake */
+  guint own_overflow : 1;       /* a GtkOverflow: what it was, and goes back to */
   float label_xalign;
 } GtkFramePrivate;
 
@@ -508,6 +513,30 @@ gtk_frame_get_label_align (GtkFrame *frame)
   return priv->label_xalign;
 }
 
+/* A frame clips to itself, which would take a legend's upper half. The frame's own
+ * setting comes back when its label stops being a legend. */
+static void
+gtk_frame_unclip (GtkWidget *widget,
+                  gboolean   legend)
+{
+  GtkFramePrivate *priv = gtk_frame_get_instance_private (GTK_FRAME (widget));
+
+  if (legend)
+    {
+      if (gtk_widget_get_overflow (widget) != GTK_OVERFLOW_VISIBLE)
+        {
+          priv->own_overflow = gtk_widget_get_overflow (widget);
+          priv->unclipped = TRUE;
+          gtk_widget_set_overflow (widget, GTK_OVERFLOW_VISIBLE);
+        }
+    }
+  else if (priv->unclipped)
+    {
+      priv->unclipped = FALSE;
+      gtk_widget_set_overflow (widget, priv->own_overflow);
+    }
+}
+
 static void
 gtk_frame_size_allocate (GtkWidget *widget,
                          int        width,
@@ -519,6 +548,11 @@ gtk_frame_size_allocate (GtkWidget *widget,
   GtkAllocation new_allocation;
 
   GTK_FRAME_GET_CLASS (frame)->compute_child_allocation (frame, &new_allocation);
+
+  gtk_frame_unclip (widget,
+                    priv->label_widget != NULL &&
+                    gtk_widget_get_visible (priv->label_widget) &&
+                    gtk_arf_arch_outline_is_legend (priv->label_widget));
 
   if (priv->label_widget &&
       gtk_widget_get_visible (priv->label_widget))
@@ -540,6 +574,15 @@ gtk_frame_size_allocate (GtkWidget *widget,
 
       label_allocation.x = new_allocation.x + (new_allocation.width - label_width) * xalign;
       label_allocation.y = new_allocation.y - label_height;
+      if (gtk_arf_arch_outline_is_legend (priv->label_widget))
+        {
+          GtkCssBoxes boxes;
+          GtkCssBoxes *b = &boxes;
+
+          /* half above the top line of the border, half below it */
+          gtk_css_boxes_init (b, widget);
+          label_allocation.y = gtk_css_boxes_get_border_box (b)->bounds.origin.y - label_height / 2;
+        }
       label_allocation.height = label_height;
       label_allocation.width = label_width;
 
@@ -561,7 +604,8 @@ gtk_frame_real_compute_child_allocation (GtkFrame      *frame,
   frame_width = gtk_widget_get_width (GTK_WIDGET (frame));
   frame_height = gtk_widget_get_height (GTK_WIDGET (frame));
 
-  if (priv->label_widget)
+  /* a legend lies over the border and takes no room from the child */
+  if (priv->label_widget && !gtk_arf_arch_outline_is_legend (priv->label_widget))
     {
       int nat_width, width;
 
@@ -628,8 +672,11 @@ gtk_frame_measure (GtkWidget      *widget,
                               &child_min, &child_nat,
                               NULL, NULL);
 
-          *minimum += child_min;
-          *natural += child_nat;
+          if (!gtk_arf_arch_outline_is_legend (priv->label_widget))
+            {
+              *minimum += child_min;
+              *natural += child_nat;
+            }
         }
     }
 }
