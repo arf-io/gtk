@@ -129,6 +129,7 @@
 #include "gtkbuildable.h"
 #include "gtkbuilderprivate.h"
 #include "gtkgizmoprivate.h"
+#include "gtkarfarchvalueprivate.h"
 #include "gtklevelbar.h"
 #include "gtkmarshalers.h"
 #include "gtkorientable.h"
@@ -650,6 +651,32 @@ update_level_style_classes (GtkLevelBar *self)
       gtk_css_node_set_classes (node, NULL);
       gtk_css_node_add_class (node, g_quark_from_static_string ("empty"));
     }
+
+  /* arf-arch: the filled blocks take the colour of the value */
+  if (gtk_arf_arch_value_concerns (GTK_WIDGET (self)))
+    {
+      double span = self->max_value - self->min_value;
+      int step = gtk_arf_arch_value_step (GTK_WIDGET (self),
+                                          span > 0 ? (value - self->min_value) / span : -1);
+
+      for (i = 0; i < num_filled; i++)
+        gtk_arf_arch_value_set_class (self->block_widget[inverted ? num_blocks - 1 - i : i], step);
+    }
+}
+
+static void
+gtk_level_bar_value_colour (GtkWidget *widget)
+{
+  update_level_style_classes (GTK_LEVEL_BAR (widget));
+}
+
+static void
+gtk_level_bar_css_changed (GtkWidget         *widget,
+                           GtkCssStyleChange *change)
+{
+  GTK_WIDGET_CLASS (gtk_level_bar_parent_class)->css_changed (widget, change);
+
+  gtk_arf_arch_value_css_changed (widget, gtk_level_bar_value_colour);
 }
 
 static void
@@ -932,6 +959,7 @@ gtk_level_bar_class_init (GtkLevelBarClass *klass)
   oclass->finalize = gtk_level_bar_finalize;
 
   wclass->direction_changed = gtk_level_bar_direction_changed;
+  wclass->css_changed = gtk_level_bar_css_changed;
 
   /**
    * GtkLevelBar::offset-changed:

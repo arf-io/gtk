@@ -30,6 +30,7 @@
 #include "gtkboxlayout.h"
 #include "gtkcssboxesprivate.h"
 #include "gtkgizmoprivate.h"
+#include "gtkarfarchvalueprivate.h"
 #include <glib/gi18n-lib.h>
 #include "gtklabel.h"
 #include "gtkorientable.h"
@@ -169,6 +170,29 @@ G_DEFINE_TYPE_WITH_CODE (GtkProgressBar, gtk_progress_bar, GTK_TYPE_WIDGET,
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_ORIENTABLE, NULL)
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_ACCESSIBLE_RANGE, NULL))
 
+/* arf-arch: the filled part takes the colour of the value; a bar that pulses has none */
+static void
+gtk_progress_bar_value_colour (GtkWidget *widget)
+{
+  GtkProgressBar *pbar = GTK_PROGRESS_BAR (widget);
+
+  if (pbar->progress_widget == NULL || !gtk_arf_arch_value_concerns (widget))
+    return;
+
+  gtk_arf_arch_value_set_class (pbar->progress_widget,
+                                gtk_arf_arch_value_step (widget,
+                                                         pbar->activity_mode ? -1 : pbar->fraction));
+}
+
+static void
+gtk_progress_bar_css_changed (GtkWidget         *widget,
+                              GtkCssStyleChange *change)
+{
+  GTK_WIDGET_CLASS (gtk_progress_bar_parent_class)->css_changed (widget, change);
+
+  gtk_arf_arch_value_css_changed (widget, gtk_progress_bar_value_colour);
+}
+
 static void
 gtk_progress_bar_class_init (GtkProgressBarClass *class)
 {
@@ -184,6 +208,7 @@ gtk_progress_bar_class_init (GtkProgressBarClass *class)
   gobject_class->finalize = gtk_progress_bar_finalize;
 
   widget_class->direction_changed = gtk_progress_bar_direction_changed;
+  widget_class->css_changed = gtk_progress_bar_css_changed;
 
   progress_props[PROP_ORIENTATION] = g_param_spec_override ("orientation",
       g_object_interface_find_property (g_type_default_interface_ref (GTK_TYPE_ORIENTABLE), "orientation"));
@@ -760,6 +785,8 @@ gtk_progress_bar_set_activity_mode (GtkProgressBar *pbar,
     gtk_progress_bar_act_mode_leave (pbar);
 
   gtk_widget_queue_resize (GTK_WIDGET (pbar));
+
+  gtk_progress_bar_value_colour (GTK_WIDGET (pbar));
 }
 
 /**
@@ -812,6 +839,7 @@ gtk_progress_bar_set_fraction (GtkProgressBar *pbar,
   g_free (text);
 
   g_object_notify_by_pspec (G_OBJECT (pbar), progress_props[PROP_FRACTION]);
+  gtk_progress_bar_value_colour (GTK_WIDGET (pbar));
 }
 
 static void
