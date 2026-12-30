@@ -66,6 +66,13 @@
  * subnodes for the slider and the on and off images. Neither of them is
  * using any style classes.
  *
+ * Where the custom property `--arf-switch-words` is `on-off` or `1-0`, as the
+ * haze style sheet has it, there are two more, `label.on` and `label.off`. They
+ * are shown instead of the images, ON first, the slider lies under one of them,
+ * and that one has the style class `.chosen`. The switch itself then has the
+ * style class `.arf-words`. Without the property there are the three nodes above
+ * and no others.
+ *
  * # Accessibility
  *
  * `GtkSwitch` uses the [enum@Gtk.AccessibleRole.switch] role.
@@ -77,11 +84,13 @@
 
 #include "gtkactionable.h"
 #include "gtkactionhelperprivate.h"
+#include "gtkarfarchaccentprivate.h"
 #include "gtkgestureclick.h"
 #include "gtkgesturepan.h"
 #include "gtkgesturesingle.h"
 #include "gtkgizmoprivate.h"
 #include "gtkimage.h"
+#include "gtklabel.h"
 #include "gtkcustomlayout.h"
 #include "gtkmarshalers.h"
 #include "gtkprivate.h"
@@ -111,6 +120,10 @@ struct _GtkSwitch
   GtkWidget *on_image;
   GtkWidget *off_image;
   GtkWidget *slider;
+
+  GtkWidget *on_word;           /* both only while the sheet asks for words */
+  GtkWidget *off_word;
+  gboolean words;               /* the words are shown, ON first */
 };
 
 struct _GtkSwitchClass
@@ -155,10 +168,33 @@ static gboolean
 is_right_side (GtkWidget *widget,
                gboolean   active)
 {
+  /* ON is written first, so the handle goes to the start of the line for it */
+  if (GTK_SWITCH (widget)->words)
+    active = !active;
+
   if (_gtk_widget_get_direction (widget) == GTK_TEXT_DIR_LTR)
     return active;
   else
     return !active;
+}
+
+/* The word under the handle, when it is at rest */
+static void
+mark_chosen_word (GtkSwitch *self)
+{
+  if (self->on_word == NULL)
+    return;
+
+  if (self->is_active)
+    {
+      gtk_widget_add_css_class (self->on_word, "chosen");
+      gtk_widget_remove_css_class (self->off_word, "chosen");
+    }
+  else
+    {
+      gtk_widget_add_css_class (self->off_word, "chosen");
+      gtk_widget_remove_css_class (self->on_word, "chosen");
+    }
 }
 
 static void
@@ -226,6 +262,7 @@ gtk_switch_click_gesture_pressed (GtkGestureClick *gesture,
                                   double           y,
                                   GtkSwitch       *self)
 {
+  gboolean right;
   graphene_rect_t switch_bounds;
 
   if (!gtk_widget_compute_bounds (GTK_WIDGET (self), GTK_WIDGET (self), &switch_bounds))
@@ -234,8 +271,9 @@ gtk_switch_click_gesture_pressed (GtkGestureClick *gesture,
   /* If the press didn't happen in the draggable handle,
    * cancel the pan gesture right away
    */
-  if ((self->is_active && x <= switch_bounds.size.width / 2.0) ||
-      (!self->is_active && x > switch_bounds.size.width / 2.0))
+  right = self->words ? is_right_side (GTK_WIDGET (self), self->is_active) : self->is_active;
+  if ((right && x <= switch_bounds.size.width / 2.0) ||
+      (!right && x > switch_bounds.size.width / 2.0))
     gtk_gesture_set_state (self->pan_gesture, GTK_EVENT_SEQUENCE_DENIED);
 }
 
@@ -302,7 +340,7 @@ gtk_switch_pan_gesture_drag_end (GtkGestureDrag *gesture,
       /* if half the handle passed the middle of the switch, then we
        * consider it to be on
        */
-      if (_gtk_widget_get_direction (widget) == GTK_TEXT_DIR_LTR)
+      if (is_right_side (widget, TRUE))
         active = self->handle_pos >= 0.5;
       else
         active = self->handle_pos <= 0.5;
@@ -333,6 +371,8 @@ gtk_switch_measure (GtkWidget      *widget,
                     int            *natural_baseline)
 {
   GtkSwitch *self = GTK_SWITCH (widget);
+  GtkWidget *on = self->words ? self->on_word : self->on_image;
+  GtkWidget *off = self->words ? self->off_word : self->off_image;
   int slider_minimum, slider_natural;
   int on_nat, off_nat;
   int on_baseline, off_baseline;
@@ -341,8 +381,8 @@ gtk_switch_measure (GtkWidget      *widget,
                       &slider_minimum, &slider_natural,
                       NULL, NULL);
 
-  gtk_widget_measure (self->on_image, orientation, for_size, NULL, &on_nat, NULL, &on_baseline);
-  gtk_widget_measure (self->off_image, orientation, for_size, NULL, &off_nat, NULL, &off_baseline);
+  gtk_widget_measure (on, orientation, for_size, NULL, &on_nat, NULL, &on_baseline);
+  gtk_widget_measure (off, orientation, for_size, NULL, &off_nat, NULL, &off_baseline);
 
   if (orientation == GTK_ORIENTATION_HORIZONTAL)
     {
@@ -369,6 +409,8 @@ gtk_switch_allocate (GtkWidget *widget,
                      int        baseline)
 {
   GtkSwitch *self = GTK_SWITCH (widget);
+  GtkWidget *on = self->words ? self->on_word : self->on_image;
+  GtkWidget *off = self->words ? self->off_word : self->off_image;
   GtkAllocation child_alloc;
   int min;
 
@@ -378,27 +420,28 @@ gtk_switch_allocate (GtkWidget *widget,
                               width / 2, height
                             }, -1);
 
-  /* Center ON icon in left half */
-  gtk_widget_measure (self->on_image, GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
+  /* Center the ON icon or word in its half */
+  gtk_widget_measure (on, GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
   child_alloc.x = ((width / 2) - min) / 2;
-  if (is_right_side (widget, FALSE))
+  /* an image is seen where the handle is not, a word where it is */
+  if (is_right_side (widget, self->words))
     child_alloc.x += width / 2;
   child_alloc.width = min;
-  gtk_widget_measure (self->on_image, GTK_ORIENTATION_VERTICAL, min, &min, NULL, NULL, NULL);
+  gtk_widget_measure (on, GTK_ORIENTATION_VERTICAL, min, &min, NULL, NULL, NULL);
   child_alloc.y = (height - min) / 2;
   child_alloc.height = min;
-  gtk_widget_size_allocate (self->on_image, &child_alloc, -1);
+  gtk_widget_size_allocate (on, &child_alloc, -1);
 
-  /* Center OFF icon in right half */
-  gtk_widget_measure (self->off_image, GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
+  /* and the OFF one in the other */
+  gtk_widget_measure (off, GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
   child_alloc.x = ((width / 2) - min) / 2;
-  if (is_right_side (widget, TRUE))
+  if (is_right_side (widget, !self->words))
     child_alloc.x += width / 2;
   child_alloc.width = min;
-  gtk_widget_measure (self->off_image, GTK_ORIENTATION_VERTICAL, min, &min, NULL, NULL, NULL);
+  gtk_widget_measure (off, GTK_ORIENTATION_VERTICAL, min, &min, NULL, NULL, NULL);
   child_alloc.y = (height - min) / 2;
   child_alloc.height = min;
-  gtk_widget_size_allocate (self->off_image, &child_alloc, -1);
+  gtk_widget_size_allocate (off, &child_alloc, -1);
 }
 
 static void
@@ -544,6 +587,8 @@ gtk_switch_finalize (GObject *object)
   gtk_widget_unparent (self->on_image);
   gtk_widget_unparent (self->off_image);
   gtk_widget_unparent (self->slider);
+  g_clear_pointer (&self->on_word, gtk_widget_unparent);
+  g_clear_pointer (&self->off_word, gtk_widget_unparent);
 
   G_OBJECT_CLASS (gtk_switch_parent_class)->finalize (object);
 }
@@ -570,6 +615,66 @@ translate_switch_shapes_to_opacity (GBinding     *binding,
   g_value_set_double (to_value, visible ? 1.0 : 0.0);
 
   return TRUE;
+}
+
+/* after the slider, to be drawn on it */
+static GtkWidget *
+add_word (GtkSwitch  *self,
+          const char *side)
+{
+  GtkWidget *word = g_object_new (GTK_TYPE_LABEL,
+                                  "accessible-role", GTK_ACCESSIBLE_ROLE_NONE,
+                                  "css-classes", (const char *[]) { side, NULL },
+                                  NULL);
+
+  gtk_widget_set_parent (word, GTK_WIDGET (self));
+
+  return word;
+}
+
+/* Shows the two words or the two images, as the sheet says */
+static void
+gtk_switch_css_changed (GtkWidget         *widget,
+                        GtkCssStyleChange *change)
+{
+  GtkSwitch *self = GTK_SWITCH (widget);
+  gboolean words, binary;
+
+  GTK_WIDGET_CLASS (gtk_switch_parent_class)->css_changed (widget, change);
+
+  binary = gtk_arf_arch_style_property_is (widget, "--arf-switch-words", "1-0");
+  words = binary || gtk_arf_arch_style_property_is (widget, "--arf-switch-words", "on-off");
+
+  if (words)
+    {
+      if (self->on_word == NULL)
+        {
+          self->on_word = add_word (self, "on");
+          self->off_word = add_word (self, "off");
+          mark_chosen_word (self);
+        }
+      gtk_label_set_label (GTK_LABEL (self->on_word), binary ? "1" : "ON");
+      gtk_label_set_label (GTK_LABEL (self->off_word), binary ? "0" : "OFF");
+    }
+
+  if (words == self->words)
+    return;
+
+  self->words = words;
+  gtk_switch_end_toggle_animation (self);
+  self->handle_pos = is_right_side (widget, self->is_active) ? 1.0 : 0.0;
+
+  gtk_widget_set_child_visible (self->on_image, !words);
+  gtk_widget_set_child_visible (self->off_image, !words);
+  if (words)
+    gtk_widget_add_css_class (widget, "arf-words");
+  else
+    {
+      g_clear_pointer (&self->on_word, gtk_widget_unparent);
+      g_clear_pointer (&self->off_word, gtk_widget_unparent);
+      gtk_widget_remove_css_class (widget, "arf-words");
+    }
+  gtk_widget_queue_resize (widget);
 }
 
 static void
@@ -610,6 +715,7 @@ gtk_switch_class_init (GtkSwitchClass *klass)
   gobject_class->finalize = gtk_switch_finalize;
 
   widget_class->direction_changed = gtk_switch_direction_changed;
+  widget_class->css_changed = gtk_switch_css_changed;
 
   klass->activate = gtk_switch_activate;
   klass->state_set = state_set;
@@ -791,6 +897,7 @@ gtk_switch_set_active (GtkSwitch *self,
       gboolean handled;
 
       self->is_active = is_active;
+      mark_chosen_word (self);
 
       if (is_right_side (GTK_WIDGET (self), self->is_active))
         self->handle_pos = 1.0;

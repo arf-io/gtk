@@ -38,12 +38,16 @@
 
 #include <string.h>
 
+#include "gtkcsscustompropertypoolprivate.h"
 #include "gtkcssnodeprivate.h"
 #include "gtkcssprovider.h"
+#include "gtkcssstyleprivate.h"
 #include "gtksettings.h"
 #include "gtkstyleprovider.h"
 #include "gtkwidgetprivate.h"
 #include "gtkwindow.h"
+
+#include "css/gtkcssvariablevalueprivate.h"
 
 #include "arf_arch_look_clock.h"
 
@@ -930,19 +934,69 @@ find_usable (void)
   return accent_usable || haze_sheet != NULL;
 }
 
+static int usable = -1;
+
+static void
+look_around (void)
+{
+  if (usable < 0)
+    usable = find_usable ();
+}
+
+gboolean
+gtk_arf_arch_haze_possible (void)
+{
+  look_around ();
+
+  return haze_sheet != NULL;
+}
+
+/* Whether the custom property @name is @word on @widget. This is how a sheet asks
+ * a widget to draw itself the haze's way: without one that says so, nothing does.
+ * Nothing is copied: every widget is asked when its style changes. */
+gboolean
+gtk_arf_arch_style_property_is (GtkWidget  *widget,
+                                const char *name,
+                                const char *word)
+{
+  GtkCssStyle *style;
+  GtkCssVariableValue *value;
+  const char *text;
+  gsize length;
+  int id;
+
+  if (!gtk_arf_arch_haze_possible ())
+    return FALSE;
+
+  id = gtk_css_custom_property_pool_lookup (gtk_css_custom_property_pool_get (), name);
+  if (id <= 0)
+    return FALSE;
+
+  style = gtk_css_node_get_style (gtk_widget_get_css_node (widget));
+  value = gtk_css_style_get_custom_property (style, id);
+  if (value == NULL)
+    return FALSE;
+
+  text = (const char *) g_bytes_get_data (value->bytes, NULL) + value->offset;
+  length = value->end_offset - value->offset;
+  while (length > 0 && g_ascii_isspace (*text))
+    text++, length--;
+  while (length > 0 && g_ascii_isspace (text[length - 1]))
+    length--;
+
+  return length == strlen (word) && memcmp (text, word, length) == 0;
+}
+
 void
 gtk_arf_arch_accent_window_changed (GtkWidget *window)
 {
-  static int usable = -1;
   static GQuark quark;
   GdkDisplay *display;
   Accent *self;
 
-  if (usable < 0)
-    {
-      usable = find_usable ();
-      quark = g_quark_from_static_string ("gtk-arf-arch-accent");
-    }
+  look_around ();
+  if (quark == 0)
+    quark = g_quark_from_static_string ("gtk-arf-arch-accent");
   if (!usable)
     return;
 
