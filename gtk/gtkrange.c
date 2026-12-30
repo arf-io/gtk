@@ -43,6 +43,7 @@
 #include "gtkorientable.h"
 #include "gtkprivate.h"
 #include "gtkscale.h"
+#include "gtkarchmacvalueprivate.h"
 #include "gtksnapshot.h"
 #include "gtktypebuiltins.h"
 #include "gtkwidgetprivate.h"
@@ -153,6 +154,9 @@ enum {
   LAST_SIGNAL
 };
 
+static void gtk_range_value_colour (GtkWidget *widget);
+static void gtk_range_css_changed  (GtkWidget         *widget,
+                                    GtkCssStyleChange *change);
 static void gtk_range_set_property   (GObject          *object,
                                       guint             prop_id,
                                       const GValue     *value,
@@ -289,6 +293,7 @@ gtk_range_class_init (GtkRangeClass *class)
   gobject_class->finalize = gtk_range_finalize;
   gobject_class->dispose = gtk_range_dispose;
 
+  widget_class->css_changed = gtk_range_css_changed;
   widget_class->measure = gtk_range_measure;
   widget_class->size_allocate = gtk_range_size_allocate;
   widget_class->unmap = gtk_range_unmap;
@@ -2490,6 +2495,36 @@ gtk_range_drag_gesture_end (GtkGestureDrag *gesture,
   stop_scrolling (range);
 }
 
+/* arch-mac: the filled part of a scale takes the colour of the value */
+static void
+gtk_range_value_colour (GtkWidget *widget)
+{
+  GtkRangePrivate *priv = gtk_range_get_instance_private (GTK_RANGE (widget));
+  double lower, span, fraction = -1;
+
+  if (priv->highlight_widget == NULL || priv->adjustment == NULL ||
+      !gtk_arch_mac_value_concerns (widget))
+    return;
+
+  lower = gtk_adjustment_get_lower (priv->adjustment);
+  span = gtk_adjustment_get_upper (priv->adjustment) -
+         gtk_adjustment_get_page_size (priv->adjustment) - lower;
+  if (span > 0)
+    fraction = CLAMP ((gtk_adjustment_get_value (priv->adjustment) - lower) / span, 0.0, 1.0);
+
+  gtk_arch_mac_value_set_class (priv->highlight_widget,
+                                gtk_arch_mac_value_step (widget, fraction));
+}
+
+static void
+gtk_range_css_changed (GtkWidget         *widget,
+                       GtkCssStyleChange *change)
+{
+  GTK_WIDGET_CLASS (gtk_range_parent_class)->css_changed (widget, change);
+
+  gtk_arch_mac_value_css_changed (widget, gtk_range_value_colour);
+}
+
 static void
 gtk_range_adjustment_changed (GtkAdjustment *adjustment,
                               gpointer       data)
@@ -2502,6 +2537,7 @@ gtk_range_adjustment_changed (GtkAdjustment *adjustment,
   gtk_widget_set_visible (priv->slider_widget, upper != lower || !GTK_IS_SCALE (range));
 
   gtk_widget_queue_allocate (priv->trough_widget);
+  gtk_range_value_colour (GTK_WIDGET (range));
 
   update_accessible_range (range);
 
@@ -2536,6 +2572,7 @@ gtk_range_adjustment_value_changed (GtkAdjustment *adjustment,
                                   -1);
 
   gtk_widget_queue_allocate (priv->trough_widget);
+  gtk_range_value_colour (GTK_WIDGET (range));
 }
 
 static void
@@ -2967,6 +3004,7 @@ _gtk_range_set_has_origin (GtkRange *range,
     {
       priv->highlight_widget = gtk_gizmo_new ("highlight", NULL, NULL, NULL, NULL, NULL, NULL);
       gtk_widget_insert_before (priv->highlight_widget, priv->trough_widget, priv->slider_widget);
+      gtk_range_value_colour (GTK_WIDGET (range));
 
       update_highlight_position (range);
     }
