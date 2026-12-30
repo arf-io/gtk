@@ -19,6 +19,7 @@ gtk_private_sources = files([
   'fnmatch.c',
   'gtkarchmacaccent.c',
   'gtkarchmactitletabs.c',
+  'gtkarchmacoutline.c',
   'gtkarchmacvalue.c',
   'gdktextureutils.c',
   'gsettings-mapping.c',
