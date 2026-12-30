@@ -26,6 +26,8 @@
 
 #include "gtklabelprivate.h"
 
+#include "gtkarfarchaccentprivate.h"
+
 #include "gtkaccessibletextprivate.h"
 #include "gtkaccessiblehypertextprivate.h"
 #include "gtkbuildable.h"
@@ -321,6 +323,7 @@ struct _GtkLabel
   guint    single_line_mode   : 1;
   guint    in_click           : 1;
   guint    track_links        : 1;
+  guint    arf_fit            : 1; /* a headline: one line, shrunk or cut to the width */
 
   guint    mnemonic_keyval;
 
@@ -928,6 +931,27 @@ gtk_label_update_layout_attributes (GtkLabel      *self,
   pango_attr_list_unref (attrs);
 }
 
+/* A headline is shrunk to its line, except one with a selection or links: the
+ * caret, the selection, a link's focus ring and the mouse are all found in the
+ * layout at its own size. Such a one is ellipsized instead.
+ */
+static gboolean
+gtk_label_shrinks (GtkLabel *self)
+{
+  return self->arf_fit && self->select_info == NULL;
+}
+
+/* The label got a selection or links, or lost them */
+static void
+gtk_label_shrinking_changed (GtkLabel *self)
+{
+  if (!self->arf_fit)
+    return;
+
+  gtk_label_clear_layout (self);
+  gtk_widget_queue_resize (GTK_WIDGET (self));
+}
+
 static void
 gtk_label_css_changed (GtkWidget         *widget,
                        GtkCssStyleChange *change)
@@ -937,6 +961,13 @@ gtk_label_css_changed (GtkWidget         *widget,
   PangoAttrList *new_attrs = NULL;
 
   GTK_WIDGET_CLASS (gtk_label_parent_class)->css_changed (widget, change);
+
+  if (gtk_arf_arch_style_property_is (widget, "--arf-fit", "1") != self->arf_fit)
+    {
+      self->arf_fit = !self->arf_fit;
+      gtk_label_clear_layout (self);
+      gtk_widget_queue_resize (widget);
+    }
 
   if (gtk_css_style_change_affects (change, GTK_CSS_AFFECTS_TEXT_ATTRS))
     {
@@ -1355,8 +1386,13 @@ gtk_label_measure (GtkWidget      *widget,
   if (for_size > 0)
     for_size *= PANGO_SCALE;
 
-  if (!self->wrap)
-    get_static_size (self, orientation, minimum, natural, minimum_baseline, natural_baseline);
+  if (!self->wrap || self->arf_fit)
+    {
+      get_static_size (self, orientation, minimum, natural, minimum_baseline, natural_baseline);
+      /* a headline may be given less than its line */
+      if (self->arf_fit && orientation == GTK_ORIENTATION_HORIZONTAL)
+        *minimum = MIN (*minimum, *natural / 4);
+    }
   else if (orientation == GTK_ORIENTATION_VERTICAL)
     get_height_for_width (self, for_size, minimum, natural, minimum_baseline, natural_baseline);
   else
@@ -1395,6 +1431,8 @@ gtk_label_get_layout_location (GtkLabel  *self,
 
   pango_layout_get_pixel_extents (self->layout, NULL, &logical);
   x = floor ((xalign * (widget_width - logical.width)) - logical.x);
+  if (gtk_label_shrinks (self) && logical.width > widget_width)
+    x = -logical.x;
 
   baseline = gtk_widget_get_baseline (widget);
   if (baseline != -1)
@@ -1422,7 +1460,7 @@ gtk_label_size_allocate (GtkWidget *widget,
 
   if (self->layout)
     {
-      if (self->ellipsize || self->wrap)
+      if ((self->ellipsize || self->wrap || self->arf_fit) && !gtk_label_shrinks (self))
         pango_layout_set_width (self->layout, width * PANGO_SCALE);
       else
         pango_layout_set_width (self->layout, -1);
@@ -1436,6 +1474,40 @@ gtk_label_size_allocate (GtkWidget *widget,
 
 #define GRAPHENE_RECT_FROM_RECT(_r) (GRAPHENE_RECT_INIT ((_r)->x, (_r)->y, (_r)->width, (_r)->height))
 
+/* How much smaller a headline is drawn than its size to stay on one line of
+ * @have pixels. It does not go under 24px: then the line ends in an ellipsis.
+ */
+#define HAZE_HEADLINE_LEAST 24.0
+
+static float
+gtk_label_fit (GtkLabel *self,
+               int       have)
+{
+  PangoContext *context = gtk_widget_get_pango_context (GTK_WIDGET (self));
+  const PangoFontDescription *font = pango_context_get_font_description (context);
+  PangoRectangle logical;
+  double size, smallest, scale;
+
+  pango_layout_set_width (self->layout, -1);
+  pango_layout_set_ellipsize (self->layout, self->ellipsize);
+  pango_layout_get_pixel_extents (self->layout, NULL, &logical);
+  if (have <= 0 || logical.width <= have)
+    return 1.0;
+
+  size = pango_font_description_get_size (font) / (double) PANGO_SCALE;
+  if (!pango_font_description_get_size_is_absolute (font))
+    size *= pango_cairo_context_get_resolution (context) / 72.0;
+
+  smallest = size > HAZE_HEADLINE_LEAST ? HAZE_HEADLINE_LEAST / size : 1.0;
+  scale = (double) have / logical.width;
+  if (scale >= smallest)
+    return scale;
+
+  pango_layout_set_ellipsize (self->layout, PANGO_ELLIPSIZE_END);
+  pango_layout_set_width (self->layout, (int) (have / smallest * PANGO_SCALE));
+  return smallest;
+}
+
 static void
 gtk_label_snapshot (GtkWidget   *widget,
                     GtkSnapshot *snapshot)
@@ -1446,13 +1518,31 @@ gtk_label_snapshot (GtkWidget   *widget,
   float lx, ly;
   int width, height;
   GtkCssBoxes boxes;
+  float fit = 1.0;
 
   if (!self->text || (*self->text == '\0'))
     return;
 
   gtk_label_ensure_layout (self);
+  if (gtk_label_shrinks (self))
+    fit = gtk_label_fit (self, gtk_widget_get_width (widget));
 
   gtk_label_get_layout_location (self, &lx, &ly);
+
+  if (fit < 1.0)
+    {
+      float baseline = ly + pango_layout_get_baseline (self->layout) / (float) PANGO_SCALE;
+
+      /* smaller, the start of the line and its baseline staying put */
+      gtk_snapshot_save (snapshot);
+      gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (0, baseline));
+      gtk_snapshot_scale (snapshot, fit, fit);
+      gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (0, -baseline));
+      gtk_css_boxes_init (&boxes, widget);
+      gtk_css_style_snapshot_layout (&boxes, snapshot, lx, ly, self->layout);
+      gtk_snapshot_restore (snapshot);
+      return;
+    }
 
   gtk_css_boxes_init (&boxes, widget);
   gtk_css_style_snapshot_layout (&boxes, snapshot, lx, ly, self->layout);
@@ -1563,7 +1653,7 @@ gtk_label_get_request_mode (GtkWidget *widget)
 {
   GtkLabel *self = GTK_LABEL (widget);
 
-  if (self->wrap)
+  if (self->wrap && !self->arf_fit)
     return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
 
   return GTK_SIZE_REQUEST_CONSTANT_SIZE;
@@ -4394,13 +4484,16 @@ gtk_label_ensure_layout (GtkLabel *self)
     }
 
   pango_layout_set_alignment (self->layout, align);
-  pango_layout_set_ellipsize (self->layout, self->ellipsize);
+  /* a headline that is not shrunk ends in an ellipsis */
+  pango_layout_set_ellipsize (self->layout,
+                              self->arf_fit && !gtk_label_shrinks (self) && !self->ellipsize
+                              ? PANGO_ELLIPSIZE_END : self->ellipsize);
   pango_layout_set_wrap (self->layout, self->wrap_mode);
   pango_layout_set_single_paragraph_mode (self->layout, self->single_line_mode);
   if (self->lines > 0)
     pango_layout_set_height (self->layout, - self->lines);
 
-  if (self->ellipsize || self->wrap)
+  if ((self->ellipsize || self->wrap || self->arf_fit) && !gtk_label_shrinks (self))
     pango_layout_set_width (self->layout, gtk_widget_get_width (GTK_WIDGET (self)) * PANGO_SCALE);
 
   pango_layout_set_tabs (self->layout, self->tabs);
@@ -5085,6 +5178,7 @@ gtk_label_ensure_select_info (GtkLabel *self)
       GTK_LABEL_CONTENT (self->select_info->provider)->label = self;
 
       gtk_label_update_cursor (self);
+      gtk_label_shrinking_changed (self);
     }
 }
 
@@ -5108,6 +5202,7 @@ gtk_label_clear_select_info (GtkLabel *self)
       gtk_widget_set_cursor (GTK_WIDGET (self), NULL);
 
       gtk_widget_set_focusable (GTK_WIDGET (self), FALSE);
+      gtk_label_shrinking_changed (self);
     }
 }
 
