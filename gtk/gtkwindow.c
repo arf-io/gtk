@@ -4536,6 +4536,9 @@ gtk_window_realize (GtkWidget *widget)
 
   GTK_WIDGET_CLASS (gtk_window_parent_class)->realize (widget);
 
+  /* the haze sheet is in before the window takes its size */
+  gtk_arch_mac_accent_window_changed (widget);
+
   gtk_root_start_layout (GTK_ROOT (window));
 
   if (priv->transient_parent &&
