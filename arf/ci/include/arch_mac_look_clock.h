@@ -74,7 +74,7 @@ static inline int64_t am_look_turns(const struct am_look *look, int64_t t, const
 
 	if (look->turn_seconds <= 0)
 		return 0;
-	turn = am_look_clamp(look->turn_seconds, 30, 1800);
+	turn = am_look_clamp(look->turn_seconds, 20, 1800);
 	t = am_look_clamp(t, 0, AM_LOOK_LIMIT - 1);
 	if (am_look_same_boot(a->boot, boot) && a->t0 >= 0 && a->t0 < AM_LOOK_LIMIT &&
 	    a->g0 > -AM_LOOK_LIMIT && a->g0 < AM_LOOK_LIMIT) {
