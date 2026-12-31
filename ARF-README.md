@@ -197,6 +197,7 @@ and every merge collision, and where the two disagree about those, the fork's fi
 Newest first. Entries above the line "Before the fork had releases" are written by `arf-forks` at each release.
 
 <!-- arf:changelog -->
+- **4.24.2-arf-4** (2026-12-31): upstream 4.24.2; 3 patches, a third patch: a single tab in a title row moves the window; the look's clock header of 30 December
 - **4.24.2-arf-3** (2026-12-28): upstream 4.24.2; 2 patches
 
 ### Before the fork had releases
