@@ -1,9 +1,9 @@
 # The distribution's checks of the patches
 
 Checks that Arf! Arch! kept of what its packages count on in this fork. The
-[build job](../ci/README.md) runs them on its copy of the source, before it configures and compiles,
-and lists the file with the count of what passed. They read the source text: nothing is compiled or
-started.
+[build job](../ci/README.md) runs them on its copy of the source and lists each file with the count of
+what passed: `test_distribution.py` before it configures, `test_title_tabs.py` once the library is
+built.
 
 ## `test_distribution.py`: what the packages count on
 
@@ -18,13 +18,35 @@ started.
 A change of the room style that is meant changes `fixtures/compact_bars_room.css` with it, and the
 distribution's copy has to follow.
 
+It reads the source text: nothing is compiled or started.
+
+## `test_title_tabs.py`: the only tab of a title row moves the window (patch 3)
+
+The patch's file is compiled, warnings as errors, against the GTK of the system, into a program
+([title_tabs.c](title_tabs.c)) that builds title rows of plain widgets named `AdwTabBar`, `AdwTabBox`
+and `AdwTabView`, with the properties the patch reads, and asks the patch which places would move the
+window. It runs in a private X server; libadwaita is not needed.
+
+| check | what it protects |
+| ----- | ---------------- |
+| the file, its header, the call in `gtk_window_handle_init` and the line in `gtk/meson.build` are there; no libadwaita | the patch is whole, and attaches itself |
+| the only tab of a title row moves the window | the fault it mends |
+| its close button, a button beside the tabs, two tabs, no page, no view, no or hidden window controls, a box in place of the tab box or the tab bar: none moves it | nothing else changes |
+| the built library's `GtkWindowHandle` has the gesture ([title_tabs_attach.c](title_tabs_attach.c)) | the library that was built has the patch in it |
+
+Not checked here: a drag with a real pointer, the window moving, Wayland, and libadwaita's own
+widgets, whose names and properties no compiler holds to these. The distribution's test suite drags
+the tabs of real libadwaita widgets.
+
 ## Locally
 
 From the top of a clean checkout, with `python` installed:
 
 ```sh
 python3 -B arf/tests/test_distribution.py .
+python3 -B arf/tests/test_title_tabs.py . --library _arf-build/build/gtk
 ```
 
-It writes nothing. It reads every `meson.build` below the folder it is given, so a `_arf-build` left
+The second needs `gtk4`, a C compiler and `xvfb-run`, and writes only in a temporary folder; without
+`--library` it says that the built library was not asked. The first writes nothing. It reads every `meson.build` below the folder it is given, so a `_arf-build` left
 in the checkout is read too.

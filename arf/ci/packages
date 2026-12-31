@@ -50,3 +50,5 @@ mutter
 ttf-dejavu
 vulkan-swrast
 xorg-server-xvfb
+# the check of patch 3 compiles its file against the GTK of the system
+gtk4

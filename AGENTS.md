@@ -89,7 +89,8 @@ Put back **all** of the patch's change to that file, including the parts that di
 4. A replay without conflicts can still be wrong: check that what a patch calls still exists and still
    means the same. Fix it in the commit of the patch concerned, not in a new commit at the end.
    Patch 1 also finds libadwaita's widgets by name (the types `AdwDialog`, `AdwFloatingSheet` and
-   `AdwBottomSheet`, the style classes `dialog` and `sidebar-pane`), which no compiler checks.
+   `AdwBottomSheet`, the style classes `dialog` and `sidebar-pane`), which no compiler checks. Patch 3
+   does so with `AdwTabBar`, `AdwTabBox` and the properties `view` and `n-pages`.
 5. Keep one commit per patch, with its subject and author. Never squash patches together.
 6. A patch that upstream has taken is dropped, and the note says so.
 7. Series commits never touch owned files, nor `AGENTS.md` or `AGENTS-override.md` at the root,
@@ -137,7 +138,7 @@ person.
   in `arf/ci/include/`, which must stay equal to the distribution's file.
 - Add tests for what your adaptation changed.
 - A test that was skipped has not passed. Report it as skipped.
-- The distribution's test suite runs both patches from outside this fork. Say in the note what was
+- The distribution's test suite runs the patches from outside this fork. Say in the note what was
   not tested.
 - Build and test with the build and test script under `arf/ci/`. Say which tests ran and their results.
 

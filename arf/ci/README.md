@@ -37,7 +37,8 @@ check casts.
 
 First the checks of [arf/tests](../tests/README.md), on the copy of the source before it is
 configured: `test_distribution.py` reads what the distribution's packages count on, and is listed
-with the count that passed.
+with the count that passed. Once the library is compiled, `test_title_tabs.py` runs what patch 3
+decides, and asks the built library whether `GtkWindowHandle` attaches it.
 
 Then the meson suites `gtk`, `css`, `gdk`, `a11y` and `reftest` of `testsuite/`, each twice, as
 upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under Xvfb (setup `x11`).
@@ -49,9 +50,11 @@ upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under X
 | `gtk/gtkwindow.c` | `gtk`, `a11y`, `css`, `reftest` |
 | `gtk/gtkcssanimatedstyle.c` | `css`, `reftest` |
 | `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h` | no upstream test beyond what shows a window while the settings schema is absent |
+| `gtk/gtkwindowhandle.c` | `gtk`, `a11y`, `css`, `reftest` |
+| `gtk/gtkarchmactitletabs.c`, `gtkarchmactitletabsprivate.h` | no upstream test; `arf/tests/test_title_tabs.py` |
 | `gtk/meson.build` | the build |
 
-It ends with a summary: the result of `test_distribution.py`, what was left out or did not pass,
+It ends with a summary: the results of the two checks of `arf/tests`, what was left out or did not pass,
 then the counts per suite. The status is 0 only when the build succeeded and everything that was to
 run passed. A check or a case that was skipped or did not run fails the job, unless it is one of those named in `build.sh`. The logs are in
 `BUILD_DIR/build/meson-logs/`.

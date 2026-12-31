@@ -32,7 +32,7 @@ header of GTK changes, so programs built against upstream's GTK 4 run on this on
 
 ## The modifications
 
-Two patches, listed in the order in which they are applied. The *series* is these patches as commits
+Three patches, listed in the order in which they are applied. The *series* is these patches as commits
 on top of an upstream tag. Neither patch adds a test to upstream's suite; the distribution's checks
 of them are in [`arf/tests/`](arf/tests/README.md).
 
@@ -100,6 +100,27 @@ program, and `G_MESSAGES_DEBUG=arch-mac-accent` makes it tell what it does.
   distribution's test suite runs the built library under a headless Wayland compositor: the colour
   follows the clock, two programs change together, a step starts no transition, and with the mode off
   the pixels are those of the unpatched library.
+
+### The title row made of tabs
+
+**3. `windowhandle: A single tab in a title row moves the window`**
+
+A program may make a tab bar its window's title row, with the window controls in the bar; Ghostty as
+the distribution sets it up does. The bar lies in a `GtkWindowHandle`, the widget by which a header
+moves its window, but the tabs take every drag to reorder themselves and fill the bar, so nothing is
+left to take the window by. A single tab has no order to change: a drag that starts on it moves the
+window.
+
+With two or more tabs, in a tab bar below a header bar (no window controls in it), on any button, and
+for clicks and double clicks, nothing changes. libadwaita is not linked: its widgets are known by the
+type names `AdwTabBar` and `AdwTabBox` and asked for the properties `view` and `n-pages`.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkarchmactitletabs.c` and `gtkarchmactitletabsprivate.h`, `gtk/gtkwindowhandle.c`,
+  `gtk/meson.build`.
+- No test in upstream's suite. [`arf/tests/test_title_tabs.py`](arf/tests/README.md) compiles the
+  file and runs what it decides on stand-ins for libadwaita's widgets. The distribution's test suite
+  drags real tabs.
 
 ## How this fork relates to the others
 

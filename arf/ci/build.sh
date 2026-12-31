@@ -87,9 +87,12 @@ build=$out/build
 src=$out/src
 cd "$root"
 
-# The check of arf/tests, and whether it has a result yet.
+# The checks of arf/tests, and whether each has a result yet: one reads the source
+# before anything is built, one runs patch 3 once the library is there.
 check=arf/tests/test_distribution.py
 checked=
+tabs=arf/tests/test_title_tabs.py
+tabbed=
 
 results=()
 failed=0
@@ -106,8 +109,9 @@ summary () {
   printf '%s\n' "${results[@]}"
   echo 'The patches add no upstream test. Those suites say that the patched code builds'
   echo 'and does not break GTK where the shell and the look settings are absent.'
-  echo 'arf/tests only reads the source text: nothing above runs what the two patches do'
-  echo 'where the shell and the settings are there.'
+  echo 'test_distribution.py only reads the source text: nothing above runs what patches 1'
+  echo 'and 2 do where the shell and the settings are there. test_title_tabs.py runs what'
+  echo 'patch 3 decides on stand-ins for libadwaita, without a real pointer.'
   if ((failed)); then
     echo 'RESULT: FAILED'
   else
@@ -120,6 +124,7 @@ summary () {
 give_up () {
   record FAILED "$1"
   [[ -n $checked ]] || record 'not run' "$check" "$1 failed"
+  [[ -n $tabbed ]] || record 'not run' "$tabs" "$1 failed"
   local setup suite
   for setup in "${setups[@]}"; do
     for suite in "${suites[@]}"; do
@@ -159,16 +164,21 @@ unset LC_ALL
 # The check of arf/tests, on the copy of the source: it needs no build, so a
 # failure is seen early. Its last line counts what passed; without that line it
 # did not finish.
-echo "== $check"
-checklog=$out/tmp/distribution.log
-status=0
-python3 -B "$check" "$src" 2>&1 | tee "$checklog" || status=$?
-total=$(sed -n 's|^\([0-9]*/[0-9]*\) passed$|\1|p' "$checklog")
-if ((status == 0)) && [[ -n $total ]]; then
-  record passed "$check" "$total"
-else
-  record FAILED "$check" "${total:-it did not finish, status $status}"
-fi
+# run_check SCRIPT [ARGUMENT...]
+run_check () {
+  local script=$1 log total status=0
+  shift
+  echo "== $script"
+  log=$out/tmp/$(basename "$script" .py).log
+  python3 -B "$script" "$@" 2>&1 | tee "$log" || status=$?
+  total=$(sed -n 's|^\([0-9]*/[0-9]*\) passed$|\1|p' "$log")
+  if ((status == 0)) && [[ -n $total ]]; then
+    record passed "$script" "$total"
+  else
+    record FAILED "$script" "${total:-it did not finish, status $status}"
+  fi
+}
+run_check "$check" "$src"
 checked=1
 
 echo '== Configuring'
@@ -226,6 +236,10 @@ fi
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
 unset GDK_BACKEND GTK_THEME GSK_RENDERER G_MESSAGES_DEBUG ARCH_MAC_NO_ACCENT
 export NO_AT_BRIDGE=1
+
+# Patch 3, with the library that was just built.
+run_check "$tabs" "$src" --library "$build/gtk"
+tabbed=1
 
 # A socket path is limited to 107 bytes. This short name for $out/tmp keeps a
 # deep BUILD_DIR working.
