@@ -52,3 +52,5 @@ vulkan-swrast
 xorg-server-xvfb
 # the check of patch 3 compiles its file against the GTK of the system
 gtk4
+# the checks of the haze drive the built GTK from Python, with the typelib of the system's
+python-gobject

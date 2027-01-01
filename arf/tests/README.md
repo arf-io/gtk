@@ -3,7 +3,8 @@
 Checks that Arf! Arch! kept of what its packages count on in this fork. The
 [build job](../ci/README.md) runs them on its copy of the source and lists each file with the count of
 what passed: `test_distribution.py` before it configures, `test_title_tabs.py` once the library is
-built.
+built. The [tests of what the fork adds for the haze](#tests-of-what-the-fork-adds-for-the-haze) are
+run by hand: the build job does not run them.
 
 ## `test_distribution.py`: what the packages count on
 
@@ -50,3 +51,18 @@ python3 -B arf/tests/test_title_tabs.py . --library _arf-build/build/gtk
 The second needs `gtk4`, a C compiler and `xvfb-run`, and writes only in a temporary folder; without
 `--library` it says that the built library was not asked. The first writes nothing. It reads every `meson.build` below the folder it is given, so a `_arf-build` left
 in the checkout is read too.
+
+## Tests of what the fork adds for the haze
+
+```sh
+python3 -B arf/tests/test_NAME.py LIBDIR
+```
+
+for `sheet` (the sheet is loaded), `overrules` (high contrast, GTK_THEME and a broken sheet), `switch`
+(ON and OFF, and GTK's own children without it), `value` (a bar's colour), `legend` (a label in the gap
+of an outline), `headline` (a headline shrinks to its line) and `fits` (a spaced line that fits is not
+broken or cut, and a line without letter spacing is not laid out a second time). LIBDIR holds the built `libgtk-4.so.1` (for a meson build, `BUILD/gtk`).
+Each needs a display (Wayland or X11; `mutter --headless` or Xvfb will do), python-gobject and
+`glib-compile-schemas`. Without one of them, or without LIBDIR, it says `NOT RUN` and ends with status
+0; `arf/ci/build.sh` runs them all under Xvfb and counts that as a failure. It keeps its own settings in memory and its own sheet, so it needs nothing of the distribution and
+changes nothing. `org.arch-mac.look.gschema.xml` is a copy of the distribution's file; do not edit it.

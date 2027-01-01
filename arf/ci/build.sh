@@ -93,6 +93,9 @@ check=arf/tests/test_distribution.py
 checked=
 tabs=arf/tests/test_title_tabs.py
 tabbed=
+# the tests of what the fork adds for the haze; they run the built library under Xvfb
+haze=(sheet overrules switch value legend headline fits)
+hazed=
 
 results=()
 failed=0
@@ -112,6 +115,8 @@ summary () {
   echo 'test_distribution.py only reads the source text: nothing above runs what patches 1'
   echo 'and 2 do where the shell and the settings are there. test_title_tabs.py runs what'
   echo 'patch 3 decides on stand-ins for libadwaita, without a real pointer.'
+  echo 'The other checks of arf/tests run what the haze patches do, under Xvfb with the cairo'
+  echo 'renderer: no Wayland compositor, no shell and no libadwaita program.'
   if ((failed)); then
     echo 'RESULT: FAILED'
   else
@@ -125,6 +130,8 @@ give_up () {
   record FAILED "$1"
   [[ -n $checked ]] || record 'not run' "$check" "$1 failed"
   [[ -n $tabbed ]] || record 'not run' "$tabs" "$1 failed"
+  local t
+  [[ -n $hazed ]] || for t in "${haze[@]}"; do record 'not run' "arf/tests/test_$t.py" "$1 failed"; done
   local setup suite
   for setup in "${setups[@]}"; do
     for suite in "${suites[@]}"; do
@@ -164,15 +171,17 @@ unset LC_ALL
 # The check of arf/tests, on the copy of the source: it needs no build, so a
 # failure is seen early. Its last line counts what passed; without that line it
 # did not finish.
-# run_check SCRIPT [ARGUMENT...]
+# run_check SCRIPT [ARGUMENT...], under the command in the array `under`
+under=()
 run_check () {
   local script=$1 log total status=0
   shift
   echo "== $script"
   log=$out/tmp/$(basename "$script" .py).log
-  python3 -B "$script" "$@" 2>&1 | tee "$log" || status=$?
+  "${under[@]}" python3 -B "$script" "$@" 2>&1 | tee "$log" || status=$?
   total=$(sed -n 's|^\([0-9]*/[0-9]*\) passed$|\1|p' "$log")
-  if ((status == 0)) && [[ -n $total ]]; then
+  # 0/0 is a check that says NOT RUN: here, where all it needs is there, that is a failure
+  if ((status == 0)) && [[ -n $total && $total != 0/0 ]]; then
     record passed "$script" "$total"
   else
     record FAILED "$script" "${total:-it did not finish, status $status}"
@@ -248,6 +257,14 @@ runtime=/proc/$$/fd/9/runtime
 rm -rf "$out/tmp/runtime"
 mkdir -m 700 "$out/tmp/runtime"
 export XDG_RUNTIME_DIR=$runtime
+
+# What the fork adds for the haze, each under an X server of its own.
+under=(env GSK_RENDERER=cairo GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x1024x24')
+for t in "${haze[@]}"; do
+  run_check "arf/tests/test_$t.py" "$build/gtk"
+done
+under=()
+hazed=1
 
 selection=()
 for suite in "${suites[@]}"; do

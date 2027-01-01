@@ -37,7 +37,8 @@ check casts.
 
 First the checks of [arf/tests](../tests/README.md), on the copy of the source before it is
 configured: `test_distribution.py` reads what the distribution's packages count on, and is listed
-with the count that passed. Once the library is compiled, `test_title_tabs.py` runs what patch 3
+with the count that passed. Once the library is compiled, the checks of the haze run it under Xvfb
+(a `NOT RUN` fails the build), and `test_title_tabs.py` runs what patch 3
 decides, and asks the built library whether `GtkWindowHandle` attaches it.
 
 Then the meson suites `gtk`, `css`, `gdk`, `a11y` and `reftest` of `testsuite/`, each twice, as

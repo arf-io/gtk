@@ -1,0 +1,427 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One look for the whole system: docs/look-settings.md, sections 5.1 and 5.2. -->
+<schemalist>
+  <schema id="org.arch-mac.look" path="/org/arch-mac/look/">
+    <child name="accent" schema="org.arch-mac.look.accent"/>
+    <child name="bar" schema="org.arch-mac.look.bar"/>
+    <child name="background" schema="org.arch-mac.look.background"/>
+    <child name="pointer" schema="org.arch-mac.look.pointer"/>
+    <child name="terminal" schema="org.arch-mac.look.terminal"/>
+    <child name="login" schema="org.arch-mac.look.login"/>
+    <child name="boot" schema="org.arch-mac.look.boot"/>
+    <child name="wallpaper" schema="org.arch-mac.look.wallpaper"/>
+    <key name="start-hue" type="d">
+      <range min="0" max="360"/>
+      <default>215.0</default>
+      <summary>Hue at turn 0, OKLCH degrees</summary>
+    </key>
+    <!-- 0 is a fixed hue. A range cannot leave out 1..19: arch-mac-look refuses them and the clock reads them as 20. -->
+    <key name="turn-seconds" type="u">
+      <range min="0" max="1800"/>
+      <default>300</default>
+      <summary>Seconds for a full turn of the hue: 0 (still), or 20 to 1800</summary>
+    </key>
+    <key name="direction" type="s">
+      <choices>
+        <choice value="forward"/>
+        <choice value="backward"/>
+      </choices>
+      <default>'forward'</default>
+      <summary>Which way the hue turns</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>Multiplies each part's own chroma</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>Multiplies each part's own lightness</summary>
+    </key>
+    <!-- Board D, docs/look-board-d.md section 3. -->
+    <key name="style" type="s">
+      <choices>
+        <choice value="haze"/>
+        <choice value="plain"/>
+      </choices>
+      <default>'haze'</default>
+      <summary>The look of the system: the haze, or plain, the look before it</summary>
+    </key>
+    <key name="motion" type="s">
+      <choices>
+        <choice value="still"/>
+        <choice value="gentle"/>
+        <choice value="full"/>
+      </choices>
+      <default>'full'</default>
+      <summary>What moves: nothing (still), the slow things (gentle), or everything (full)</summary>
+      <description>The system may lower it: reduced motion and a session without a graphics processor give still; power saver gives at most gentle. "arch-mac-look motion" says which holds now.</description>
+    </key>
+    <key name="see-through" type="d">
+      <range min="0" max="1"/>
+      <default>0.6</default>
+      <summary>How much of what lies behind a pane shows through it</summary>
+    </key>
+    <key name="corner-size" type="u">
+      <range min="0" max="24"/>
+      <default>10</default>
+      <summary>The round of the bar and controls, in pixels; the cut of windows is not a setting</summary>
+    </key>
+    <key name="switch-words" type="s">
+      <choices>
+        <choice value="on-off"/>
+        <choice value="1-0"/>
+      </choices>
+      <default>'on-off'</default>
+      <summary>The words of a switch: ON and OFF, or 1 and 0</summary>
+    </key>
+    <key name="label-face" type="s">
+      <choices>
+        <choice value="mono"/>
+        <choice value="sans"/>
+      </choices>
+      <default>'mono'</default>
+      <summary>The face of labels and buttons: fixed-width or sans</summary>
+    </key>
+    <key name="rule" type="s">
+      <choices>
+        <choice value="pattern"/>
+        <choice value="hue"/>
+      </choices>
+      <default>'pattern'</default>
+      <summary>The rule under a window's headline: Argand's active rule, or the hues alone</summary>
+    </key>
+    <key name="ground-field" type="s">
+      <default>'aurora'</default>
+      <summary>The desktop's background: one of Argand's fields, sky, or scene:NAME; anything else is read as aurora</summary>
+    </key>
+    <key name="ground-screens" type="d">
+      <range min="0.25" max="3"/>
+      <default>0.75</default>
+      <summary>The desktop's background: screens to a round of the ramp</summary>
+    </key>
+    <key name="ground-turn" type="d">
+      <range min="0" max="20"/>
+      <default>4.0</default>
+      <summary>The desktop's background: degrees it turns in a second</summary>
+    </key>
+    <key name="ground-drift" type="d">
+      <range min="0" max="0.5"/>
+      <default>0.06</default>
+      <summary>The desktop's background: how fast the field drifts, a second</summary>
+    </key>
+    <key name="ground-cells" type="s">
+      <choices>
+        <choice value="braille"/>
+        <choice value="half-blocks"/>
+        <choice value="whole-cells"/>
+      </choices>
+      <default>'braille'</default>
+      <summary>What a cell of the ground is drawn with</summary>
+    </key>
+    <key name="ground-mine" type="a(sddds)">
+      <default>[]</default>
+      <summary>The kept single fields, three at most: field, screens, turn, drift, cells</summary>
+    </key>
+    <key name="tube" type="b">
+      <default>true</default>
+      <summary>Monoscope: the cells are the picture of a tube</summary>
+    </key>
+    <key name="tube-set" type="s">
+      <choices>
+        <choice value="pvm"/>
+        <choice value="bvm"/>
+        <choice value="ux910"/>
+      </choices>
+      <default>'pvm'</default>
+      <summary>Which set the tube is</summary>
+    </key>
+    <key name="tube-afterglow" type="d">
+      <range min="0" max="1.5"/>
+      <default>0.45</default>
+      <summary>Seconds the tube's phosphor glows on</summary>
+    </key>
+    <key name="clock-anchor" type="(sxx)">
+      <default>('', 0, 0)</default>
+      <summary>Boot id, monotonic microseconds and millionths of a turn; written by arch-mac-look</summary>
+    </key>
+    <key name="title-font" type="s">
+      <default>'Bigshot One'</default>
+      <summary>The face of titles: the bar, window titles, programs' names; empty for GNOME's own font</summary>
+      <description>The family name of one installed font. Letters, digits, spaces, dots, hyphens and underscores; any other value is read as empty.</description>
+    </key>
+    <key name="accent-mode" type="s">
+      <choices>
+        <choice value="system"/>
+        <choice value="look"/>
+      </choices>
+      <default>'system'</default>
+      <summary>'look' makes the highlight colour turn</summary>
+    </key>
+    <key name="accent-lightness" type="d">
+      <range min="0.4" max="0.55"/>
+      <default>0.55</default>
+      <summary>Lightness of highlighted controls</summary>
+    </key>
+    <key name="accent-chroma" type="d">
+      <range min="0.04" max="0.15"/>
+      <default>0.15</default>
+      <summary>Chroma of highlighted controls</summary>
+    </key>
+    <key name="accent-step-ms" type="u">
+      <range min="2000" max="60000"/>
+      <default>2000</default>
+      <summary>How often the highlight moves, in milliseconds: 2000 to 60000</summary>
+    </key>
+    <key name="accent-on-battery" type="s">
+      <choices>
+        <choice value="run"/>
+        <choice value="slow"/>
+        <choice value="freeze"/>
+      </choices>
+      <default>'slow'</default>
+      <summary>The highlight on battery: run, slow (a step every 8 s) or freeze</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.accent" path="/org/arch-mac/look/accent/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>1.0</default>
+      <summary>The highlight colour: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The highlight colour: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The highlight colour: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The highlight colour: multiplies its lightness, after the global scale</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.bar" path="/org/arch-mac/look/bar/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>1.0</default>
+      <summary>The bar: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The bar: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The bar: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The bar: multiplies its lightness, after the global scale</summary>
+    </key>
+    <!-- The bar's own keys, docs/look-settings.md section 8. -->
+    <key name="height" type="s">
+      <choices>
+        <choice value="tall"/>
+        <choice value="compact"/>
+      </choices>
+      <default>'tall'</default>
+      <summary>The bar's height: tall (36 px) or compact (28 px); with the style plain</summary>
+    </key>
+    <key name="size" type="s">
+      <choices>
+        <choice value="grows"/>
+        <choice value="small"/>
+        <choice value="large"/>
+      </choices>
+      <default>'grows'</default>
+      <summary>The floating bar's size: grows while it is used, or stays small or large; with the style haze</summary>
+    </key>
+    <key name="fill-opacity" type="d">
+      <range min="0" max="1"/>
+      <default>0.7</default>
+      <summary>How much the fill hides what lies behind; raised when text needs it</summary>
+    </key>
+    <key name="fill-hue" type="b">
+      <default>true</default>
+      <summary>Tint the fill with the turning hue while the highlight turns; not with reduced motion or power saver</summary>
+    </key>
+    <key name="backdrop" type="b">
+      <default>true</default>
+      <summary>The background behind the bar; off draws the fill alone, solid</summary>
+    </key>
+    <key name="accent-marks" type="b">
+      <default>true</default>
+      <summary>The program's underline, the agents mark and the clock take the highlight (accent-mode look)</summary>
+    </key>
+    <key name="clock-place" type="s">
+      <choices>
+        <choice value="right"/>
+        <choice value="centre"/>
+      </choices>
+      <default>'right'</default>
+      <summary>Where the clock stands; centre holds only while no window reaches into the bar</summary>
+    </key>
+    <key name="show-menus" type="b">
+      <default>true</default>
+      <summary>Show the shared menus</summary>
+    </key>
+    <key name="show-agents" type="b">
+      <default>true</default>
+      <summary>Show the agents mark</summary>
+    </key>
+    <key name="show-clipboard" type="b">
+      <default>true</default>
+      <summary>Show the clipboard history</summary>
+    </key>
+    <key name="show-network" type="b">
+      <default>true</default>
+      <summary>Show the network reading</summary>
+    </key>
+    <key name="show-cpu" type="b">
+      <default>true</default>
+      <summary>Show the processor reading</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.background" path="/org/arch-mac/look/background/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>0.0</default>
+      <summary>The live background: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The live background: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The live background: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The live background: multiplies its lightness, after the global scale</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.pointer" path="/org/arch-mac/look/pointer/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>5.0</default>
+      <summary>The mouse pointer: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The mouse pointer: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The mouse pointer: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The mouse pointer: multiplies its lightness, after the global scale</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.terminal" path="/org/arch-mac/look/terminal/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>1.0</default>
+      <summary>The terminal's haze: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The terminal's haze: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The terminal's haze: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The terminal's haze: multiplies its lightness, after the global scale</summary>
+    </key>
+    <key name="scene" type="s">
+      <default>'none'</default>
+      <summary>Behind the terminal's text: none, shader, earth, or a scene's name (arch-mac-scene choose)</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.login" path="/org/arch-mac/look/login/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>1.0</default>
+      <summary>The login screen: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The login screen: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The login screen: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The login screen: multiplies its lightness, after the global scale</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.boot" path="/org/arch-mac/look/boot/">
+    <key name="rate" type="d">
+      <range min="0" max="40"/>
+      <default>1.0</default>
+      <summary>The boot console: times the global turning speed; 0 keeps a fixed hue</summary>
+    </key>
+    <key name="hue-offset" type="d">
+      <range min="-360" max="360"/>
+      <default>0.0</default>
+      <summary>The boot console: degrees added to the hue</summary>
+    </key>
+    <key name="chroma-scale" type="d">
+      <range min="0" max="2"/>
+      <default>1.0</default>
+      <summary>The boot console: multiplies its chroma, after the global scale</summary>
+    </key>
+    <key name="lightness-scale" type="d">
+      <range min="0.5" max="1.5"/>
+      <default>1.0</default>
+      <summary>The boot console: multiplies its lightness, after the global scale</summary>
+    </key>
+  </schema>
+
+  <schema id="org.arch-mac.look.wallpaper" path="/org/arch-mac/look/wallpaper/">
+    <key name="pace" type="s">
+      <choices>
+        <choice value="even"/>
+        <choice value="own-times"/>
+      </choices>
+      <default>'even'</default>
+      <summary>A day of pictures: in equal parts of the day, or each at its own time</summary>
+      <description>'even': a file of 24 pictures or more whose number divides the day shows each for an equal part of it, from midnight. 'own-times': each picture from its own time until the next one's. Either way one picture is shown at a time, without a blend.</description>
+    </key>
+  </schema>
+</schemalist>
