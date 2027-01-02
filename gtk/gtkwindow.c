@@ -27,7 +27,7 @@
 #include "gtkwindowprivate.h"
 
 #include "gtkaccessibleprivate.h"
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 #include "gtkapplicationprivate.h"
 #include "gtkbox.h"
 #include "gtkbuildable.h"
@@ -4116,7 +4116,7 @@ gtk_window_map (GtkWidget *widget)
 
   GTK_WIDGET_CLASS (gtk_window_parent_class)->map (widget);
 
-  gtk_arch_mac_accent_window_changed (widget);
+  gtk_arf_arch_accent_window_changed (widget);
 
   if (child != NULL && gtk_widget_get_visible (child))
     gtk_widget_map (child);
@@ -4158,7 +4158,7 @@ gtk_window_unmap (GtkWidget *widget)
   GtkWidget *child = priv->child;
 
   GTK_WIDGET_CLASS (gtk_window_parent_class)->unmap (widget);
-  gtk_arch_mac_accent_window_changed (widget);
+  gtk_arf_arch_accent_window_changed (widget);
   gdk_surface_hide (priv->surface);
 
   _gtk_window_set_is_active (window, FALSE);
@@ -4537,7 +4537,7 @@ gtk_window_realize (GtkWidget *widget)
   GTK_WIDGET_CLASS (gtk_window_parent_class)->realize (widget);
 
   /* the haze sheet is in before the window takes its size */
-  gtk_arch_mac_accent_window_changed (widget);
+  gtk_arf_arch_accent_window_changed (widget);
 
   gtk_root_start_layout (GTK_ROOT (window));
 
@@ -4856,7 +4856,7 @@ surface_state_changed (GtkWidget *widget)
       priv->suspended = (new_surface_state & GDK_TOPLEVEL_STATE_SUSPENDED) ? TRUE : FALSE;
 
       g_object_notify_by_pspec (G_OBJECT (widget), window_props[PROP_SUSPENDED]);
-      gtk_arch_mac_accent_window_changed (widget);
+      gtk_arf_arch_accent_window_changed (widget);
     }
 
   update_edge_constraints (window, new_surface_state);

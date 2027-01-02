@@ -1,24 +1,24 @@
-/* arch-mac: with org.arch-mac.look accent-mode 'look' the highlight turns through
- * the hues, on the clock the whole desktop shares (arch_mac_look_clock.h).
+/* arf-arch: with org.arf-arch.look accent-mode 'look' the highlight turns through
+ * the hues, on the clock the whole desktop shares (arf_arch_look_clock.h).
  *
  * This runs in every GTK program, so it takes nothing for granted. Without the
  * schema, or with any other mode, GTK is as it was. There is one timer per
  * display, and only while the mode is 'look', a window of the program is mapped
  * and not suspended, and the screen is not known to be locked or blanked.
- * ARCH_MAC_NO_ACCENT=1 switches it off for one program. Everything here runs on
+ * ARF_ARCH_NO_ACCENT=1 switches it off for one program. Everything here runs on
  * GTK's main thread.
  *
  * The colour goes in at settings priority: it beats the themes and libadwaita,
  * and a program's own CSS at application priority, like the person's gtk.css,
  * beats it.
  *
- * With org.arch-mac.look style 'haze', the haze style sheet (AM_HAZE_SHEET below) is loaded
+ * With org.arf-arch.look style 'haze', the haze style sheet (AM_HAZE_SHEET below) is loaded
  * at the same priority, and with it the numbers that can change: the clock's hue
  * and the settings that shape the haze, as custom properties on :root. The sheet
  * holds everything else. The highlight is then the haze's own, on the same clock
  * and timer, and accent-mode is not looked at. Without the sheet file, without
- * the keys, with any other style or with ARCH_MAC_NO_HAZE=1, GTK is as it was.
- * ARCH_MAC_HAZE_CSS names another sheet file. A sheet that is empty or has an
+ * the keys, with any other style or with ARF_ARCH_NO_HAZE=1, GTK is as it was.
+ * ARF_ARCH_HAZE_CSS names another sheet file. A sheet that is empty or has an
  * error in it counts as none: neither it nor the numbers are added.
  *
  * What the person asked for comes first. With GTK_THEME set, with
@@ -27,14 +27,14 @@
  *
  * A step restyles the windows once. It starts no CSS transition: a hue step is too
  * small to see, and a fade of it in every program every two seconds would cost a
- * tenth of all frames (paint() and gtk_arch_mac_accent_absorbing()).
+ * tenth of all frames (paint() and gtk_arf_arch_accent_absorbing()).
  *
- * G_MESSAGES_DEBUG=arch-mac-accent tells what it does.
+ * G_MESSAGES_DEBUG=arf-arch-accent tells what it does.
  */
 
 #include "config.h"
 
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 
 #include <string.h>
 
@@ -49,14 +49,14 @@
 
 #include "css/gtkcssvariablevalueprivate.h"
 
-#include "arch_mac_look_clock.h"
+#include "arf_arch_look_clock.h"
 
-#define SCHEMA "org.arch-mac.look"
-#define DOMAIN "arch-mac-accent"
+#define SCHEMA "org.arf-arch.look"
+#define DOMAIN "arf-arch-accent"
 #define STEP_MIN_MS 2000
 #define STEP_MAX_MS 60000
 #define BATTERY_STEP_MS 8000
-#define AM_HAZE_SHEET "/usr/share/arch-mac-look/haze-gtk4.css"
+#define AM_HAZE_SHEET "/usr/share/arf-arch-look/haze-gtk4.css"
 #define AM_ACCENT_LIGHTNESS 0.86
 #define HAZE_CHROMA_BASE 0.13
 #define HAZE_GLASS_SLOPE 0.7
@@ -163,7 +163,7 @@ haze_schema_is_there (void)
 static gboolean absorbing;
 
 gboolean
-gtk_arch_mac_accent_absorbing (void)
+gtk_arf_arch_accent_absorbing (void)
 {
   return absorbing;
 }
@@ -885,7 +885,7 @@ accent_update (Accent *self)
   (haze ? paint_haze : paint) (self, start);
   self->timer = g_timeout_add ((guint) ((start + step * G_GINT64_CONSTANT (1000) - now) / 1000 + 1),
                                on_step, self);
-  g_source_set_name_by_id (self->timer, "[gtk] arch-mac accent step");
+  g_source_set_name_by_id (self->timer, "[gtk] arf-arch accent step");
 }
 
 static void
@@ -919,14 +919,14 @@ accent_free (gpointer data)
 static gboolean
 find_usable (void)
 {
-  const char *sheet = g_getenv ("ARCH_MAC_HAZE_CSS");
+  const char *sheet = g_getenv ("ARF_ARCH_HAZE_CSS");
 
-  accent_usable = g_strcmp0 (g_getenv ("ARCH_MAC_NO_ACCENT"), "1") != 0 &&
+  accent_usable = g_strcmp0 (g_getenv ("ARF_ARCH_NO_ACCENT"), "1") != 0 &&
                   accent_schema_is_there ();
 
   if (sheet == NULL || *sheet == '\0')
     sheet = AM_HAZE_SHEET;
-  if (g_strcmp0 (g_getenv ("ARCH_MAC_NO_HAZE"), "1") != 0 &&
+  if (g_strcmp0 (g_getenv ("ARF_ARCH_NO_HAZE"), "1") != 0 &&
       g_file_test (sheet, G_FILE_TEST_IS_REGULAR) &&
       haze_schema_is_there ())
     haze_sheet = g_strdup (sheet);
@@ -944,7 +944,7 @@ look_around (void)
 }
 
 gboolean
-gtk_arch_mac_haze_possible (void)
+gtk_arf_arch_haze_possible (void)
 {
   look_around ();
 
@@ -955,7 +955,7 @@ gtk_arch_mac_haze_possible (void)
  * a widget to draw itself the haze's way: without one that says so, nothing does.
  * Nothing is copied: every widget is asked when its style changes. */
 gboolean
-gtk_arch_mac_style_property_is (GtkWidget  *widget,
+gtk_arf_arch_style_property_is (GtkWidget  *widget,
                                 const char *name,
                                 const char *word)
 {
@@ -965,7 +965,7 @@ gtk_arch_mac_style_property_is (GtkWidget  *widget,
   gsize length;
   int id;
 
-  if (!gtk_arch_mac_haze_possible ())
+  if (!gtk_arf_arch_haze_possible ())
     return FALSE;
 
   id = gtk_css_custom_property_pool_lookup (gtk_css_custom_property_pool_get (), name);
@@ -988,7 +988,7 @@ gtk_arch_mac_style_property_is (GtkWidget  *widget,
 }
 
 void
-gtk_arch_mac_accent_window_changed (GtkWidget *window)
+gtk_arf_arch_accent_window_changed (GtkWidget *window)
 {
   static GQuark quark;
   GdkDisplay *display;
@@ -996,7 +996,7 @@ gtk_arch_mac_accent_window_changed (GtkWidget *window)
 
   look_around ();
   if (quark == 0)
-    quark = g_quark_from_static_string ("gtk-arch-mac-accent");
+    quark = g_quark_from_static_string ("gtk-arf-arch-accent");
   if (!usable)
     return;
 

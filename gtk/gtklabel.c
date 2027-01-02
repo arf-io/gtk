@@ -26,7 +26,7 @@
 
 #include "gtklabelprivate.h"
 
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 
 #include "gtkaccessibletextprivate.h"
 #include "gtkaccessiblehypertextprivate.h"
@@ -961,7 +961,7 @@ set_layout_width (PangoLayout *layout,
   gboolean spaced = FALSE;
 
   pango_layout_set_width (layout, width);
-  if (width <= 0 || !gtk_arch_mac_haze_possible ())
+  if (width <= 0 || !gtk_arf_arch_haze_possible ())
     return;
 
   attrs = pango_layout_get_attributes (layout);
@@ -1008,7 +1008,7 @@ gtk_label_css_changed (GtkWidget         *widget,
 
   GTK_WIDGET_CLASS (gtk_label_parent_class)->css_changed (widget, change);
 
-  if (gtk_arch_mac_style_property_is (widget, "--arf-fit", "1") != self->arf_fit)
+  if (gtk_arf_arch_style_property_is (widget, "--arf-fit", "1") != self->arf_fit)
     {
       self->arf_fit = !self->arf_fit;
       gtk_label_clear_layout (self);

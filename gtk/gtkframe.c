@@ -25,7 +25,7 @@
 #include "config.h"
 #include <string.h>
 #include "gtkframe.h"
-#include "gtkarchmacoutlineprivate.h"
+#include "gtkarfarchoutlineprivate.h"
 #include "gtkcssboxesprivate.h"
 #include "gtkcssboxesimplprivate.h"
 #include "gtklabel.h"
@@ -552,7 +552,7 @@ gtk_frame_size_allocate (GtkWidget *widget,
   gtk_frame_unclip (widget,
                     priv->label_widget != NULL &&
                     gtk_widget_get_visible (priv->label_widget) &&
-                    gtk_arch_mac_outline_is_legend (priv->label_widget));
+                    gtk_arf_arch_outline_is_legend (priv->label_widget));
 
   if (priv->label_widget &&
       gtk_widget_get_visible (priv->label_widget))
@@ -574,7 +574,7 @@ gtk_frame_size_allocate (GtkWidget *widget,
 
       label_allocation.x = new_allocation.x + (new_allocation.width - label_width) * xalign;
       label_allocation.y = new_allocation.y - label_height;
-      if (gtk_arch_mac_outline_is_legend (priv->label_widget))
+      if (gtk_arf_arch_outline_is_legend (priv->label_widget))
         {
           GtkCssBoxes boxes;
           GtkCssBoxes *b = &boxes;
@@ -605,7 +605,7 @@ gtk_frame_real_compute_child_allocation (GtkFrame      *frame,
   frame_height = gtk_widget_get_height (GTK_WIDGET (frame));
 
   /* a legend lies over the border and takes no room from the child */
-  if (priv->label_widget && !gtk_arch_mac_outline_is_legend (priv->label_widget))
+  if (priv->label_widget && !gtk_arf_arch_outline_is_legend (priv->label_widget))
     {
       int nat_width, width;
 
@@ -672,7 +672,7 @@ gtk_frame_measure (GtkWidget      *widget,
                               &child_min, &child_nat,
                               NULL, NULL);
 
-          if (!gtk_arch_mac_outline_is_legend (priv->label_widget))
+          if (!gtk_arf_arch_outline_is_legend (priv->label_widget))
             {
               *minimum += child_min;
               *natural += child_nat;

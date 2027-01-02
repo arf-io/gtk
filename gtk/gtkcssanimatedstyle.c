@@ -21,7 +21,7 @@
 
 #include "gtkcssanimatedstyleprivate.h"
 
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 
 #include "gtkcssanimationprivate.h"
 #include "gtkcssarrayvalueprivate.h"
@@ -844,9 +844,9 @@ gtk_css_animated_style_create_css_transitions (GPtrArray   *animations,
       if (duration + delay == 0.0)
         continue;
 
-      /* arch-mac: a step of the highlight. A running transition goes on, towards
+      /* arf-arch: a step of the highlight. A running transition goes on, towards
        * the end the style now says; no new one starts. */
-      if (gtk_arch_mac_accent_absorbing ())
+      if (gtk_arf_arch_accent_absorbing ())
         {
           if (source_is_animated &&
               (animation = gtk_css_animated_style_find_transition ((GtkCssAnimatedStyle *)source, i)))

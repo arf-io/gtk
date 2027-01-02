@@ -43,7 +43,7 @@
 #include "gtkorientable.h"
 #include "gtkprivate.h"
 #include "gtkscale.h"
-#include "gtkarchmacvalueprivate.h"
+#include "gtkarfarchvalueprivate.h"
 #include "gtksnapshot.h"
 #include "gtktypebuiltins.h"
 #include "gtkwidgetprivate.h"
@@ -2495,7 +2495,7 @@ gtk_range_drag_gesture_end (GtkGestureDrag *gesture,
   stop_scrolling (range);
 }
 
-/* arch-mac: the filled part of a scale takes the colour of the value */
+/* arf-arch: the filled part of a scale takes the colour of the value */
 static void
 gtk_range_value_colour (GtkWidget *widget)
 {
@@ -2503,7 +2503,7 @@ gtk_range_value_colour (GtkWidget *widget)
   double lower, span, fraction = -1;
 
   if (priv->highlight_widget == NULL || priv->adjustment == NULL ||
-      !gtk_arch_mac_value_concerns (widget))
+      !gtk_arf_arch_value_concerns (widget))
     return;
 
   lower = gtk_adjustment_get_lower (priv->adjustment);
@@ -2512,8 +2512,8 @@ gtk_range_value_colour (GtkWidget *widget)
   if (span > 0)
     fraction = CLAMP ((gtk_adjustment_get_value (priv->adjustment) - lower) / span, 0.0, 1.0);
 
-  gtk_arch_mac_value_set_class (priv->highlight_widget,
-                                gtk_arch_mac_value_step (widget, fraction));
+  gtk_arf_arch_value_set_class (priv->highlight_widget,
+                                gtk_arf_arch_value_step (widget, fraction));
 }
 
 static void
@@ -2522,7 +2522,7 @@ gtk_range_css_changed (GtkWidget         *widget,
 {
   GTK_WIDGET_CLASS (gtk_range_parent_class)->css_changed (widget, change);
 
-  gtk_arch_mac_value_css_changed (widget, gtk_range_value_colour);
+  gtk_arf_arch_value_css_changed (widget, gtk_range_value_colour);
 }
 
 static void

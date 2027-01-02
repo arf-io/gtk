@@ -20,7 +20,7 @@
 
 #include "gtkwindowhandle.h"
 
-#include "gtkarchmactitletabsprivate.h"
+#include "gtkarfarchtitletabsprivate.h"
 
 #include "gtkbinlayout.h"
 #include "gtkbox.h"
@@ -571,7 +571,7 @@ gtk_window_handle_init (GtkWindowHandle *self)
                     G_CALLBACK (drag_gesture_update_cb), self);
   gtk_widget_add_controller (GTK_WIDGET (self), GTK_EVENT_CONTROLLER (self->drag_gesture));
 
-  gtk_arch_mac_title_tabs_attach (GTK_WIDGET (self));
+  gtk_arf_arch_title_tabs_attach (GTK_WIDGET (self));
 }
 
 static GtkBuildableIface *parent_buildable_iface;

@@ -1,4 +1,4 @@
-/* arch-mac: a label in the gap of an outline.
+/* arf-arch: a label in the gap of an outline.
  *
  * A widget with the custom property --arf-legend: 1 that lies over the top line
  * of a widget with --arf-fieldset: 1 in the same window leaves a gap there, of
@@ -14,9 +14,9 @@
 
 #include "config.h"
 
-#include "gtkarchmacoutlineprivate.h"
+#include "gtkarfarchoutlineprivate.h"
 
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 #include "gtkcssboxesimplprivate.h"
 #include "gtklabel.h"
 #include "gtksnapshot.h"
@@ -81,12 +81,12 @@ keep (GHashTable **set,
 }
 
 void
-gtk_arch_mac_outline_css_changed (GtkWidget *widget)
+gtk_arf_arch_outline_css_changed (GtkWidget *widget)
 {
-  if (!gtk_arch_mac_haze_possible ())
+  if (!gtk_arf_arch_haze_possible ())
     return;
 
-  if (keep (&legends, widget, gtk_arch_mac_style_property_is (widget, "--arf-legend", "1")))
+  if (keep (&legends, widget, gtk_arf_arch_style_property_is (widget, "--arf-legend", "1")))
     {
       GtkWidget *parent = gtk_widget_get_parent (widget);
 
@@ -95,20 +95,20 @@ gtk_arch_mac_outline_css_changed (GtkWidget *widget)
         gtk_widget_queue_resize (parent);
       redraw_fieldsets (NULL);
     }
-  if (keep (&fieldsets, widget, gtk_arch_mac_style_property_is (widget, "--arf-fieldset", "1")))
+  if (keep (&fieldsets, widget, gtk_arf_arch_style_property_is (widget, "--arf-fieldset", "1")))
     gtk_widget_queue_draw (widget);
 }
 
 gboolean
-gtk_arch_mac_outline_is_legend (GtkWidget *widget)
+gtk_arf_arch_outline_is_legend (GtkWidget *widget)
 {
   return legends != NULL && g_hash_table_contains (legends, widget);
 }
 
 void
-gtk_arch_mac_outline_moved (GtkWidget *widget)
+gtk_arf_arch_outline_moved (GtkWidget *widget)
 {
-  if (gtk_arch_mac_outline_is_legend (widget))
+  if (gtk_arf_arch_outline_is_legend (widget))
     redraw_fieldsets (widget);
 }
 
@@ -191,7 +191,7 @@ draw_part (GtkCssBoxes *boxes,
 }
 
 void
-gtk_arch_mac_outline_snapshot_border (GtkWidget   *widget,
+gtk_arf_arch_outline_snapshot_border (GtkWidget   *widget,
                                       GtkCssBoxes *boxes,
                                       GtkSnapshot *snapshot)
 {

@@ -84,7 +84,7 @@
 
 #include "gtkactionable.h"
 #include "gtkactionhelperprivate.h"
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 #include "gtkgestureclick.h"
 #include "gtkgesturepan.h"
 #include "gtkgesturesingle.h"
@@ -642,8 +642,8 @@ gtk_switch_css_changed (GtkWidget         *widget,
 
   GTK_WIDGET_CLASS (gtk_switch_parent_class)->css_changed (widget, change);
 
-  binary = gtk_arch_mac_style_property_is (widget, "--arf-switch-words", "1-0");
-  words = binary || gtk_arch_mac_style_property_is (widget, "--arf-switch-words", "on-off");
+  binary = gtk_arf_arch_style_property_is (widget, "--arf-switch-words", "1-0");
+  words = binary || gtk_arf_arch_style_property_is (widget, "--arf-switch-words", "on-off");
 
   if (words)
     {

@@ -1,4 +1,4 @@
-/* arch-mac: a program may make a tab bar its window's title row, with the window
+/* arf-arch: a program may make a tab bar its window's title row, with the window
  * controls in the bar (Ghostty with gtk-titlebar-style = tabs). The bar then lies
  * in a window handle, but its tabs take every drag to reorder themselves, and they
  * fill the bar: nothing is left to take the window by. A single tab has no order
@@ -15,7 +15,7 @@
 
 #include "config.h"
 
-#include "gtkarchmactitletabsprivate.h"
+#include "gtkarfarchtitletabsprivate.h"
 
 #include "gtkbutton.h"
 #include "gtkdragsource.h"
@@ -140,7 +140,7 @@ drag_update_cb (GtkGestureDrag *gesture,
 }
 
 void
-gtk_arch_mac_title_tabs_attach (GtkWidget *handle)
+gtk_arf_arch_title_tabs_attach (GtkWidget *handle)
 {
   GtkGesture *drag = gtk_gesture_drag_new ();
 

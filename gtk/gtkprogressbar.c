@@ -30,7 +30,7 @@
 #include "gtkboxlayout.h"
 #include "gtkcssboxesprivate.h"
 #include "gtkgizmoprivate.h"
-#include "gtkarchmacvalueprivate.h"
+#include "gtkarfarchvalueprivate.h"
 #include <glib/gi18n-lib.h>
 #include "gtklabel.h"
 #include "gtkorientable.h"
@@ -170,17 +170,17 @@ G_DEFINE_TYPE_WITH_CODE (GtkProgressBar, gtk_progress_bar, GTK_TYPE_WIDGET,
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_ORIENTABLE, NULL)
                          G_IMPLEMENT_INTERFACE (GTK_TYPE_ACCESSIBLE_RANGE, NULL))
 
-/* arch-mac: the filled part takes the colour of the value; a bar that pulses has none */
+/* arf-arch: the filled part takes the colour of the value; a bar that pulses has none */
 static void
 gtk_progress_bar_value_colour (GtkWidget *widget)
 {
   GtkProgressBar *pbar = GTK_PROGRESS_BAR (widget);
 
-  if (pbar->progress_widget == NULL || !gtk_arch_mac_value_concerns (widget))
+  if (pbar->progress_widget == NULL || !gtk_arf_arch_value_concerns (widget))
     return;
 
-  gtk_arch_mac_value_set_class (pbar->progress_widget,
-                                gtk_arch_mac_value_step (widget,
+  gtk_arf_arch_value_set_class (pbar->progress_widget,
+                                gtk_arf_arch_value_step (widget,
                                                          pbar->activity_mode ? -1 : pbar->fraction));
 }
 
@@ -190,7 +190,7 @@ gtk_progress_bar_css_changed (GtkWidget         *widget,
 {
   GTK_WIDGET_CLASS (gtk_progress_bar_parent_class)->css_changed (widget, change);
 
-  gtk_arch_mac_value_css_changed (widget, gtk_progress_bar_value_colour);
+  gtk_arf_arch_value_css_changed (widget, gtk_progress_bar_value_colour);
 }
 
 static void

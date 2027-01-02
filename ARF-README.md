@@ -299,6 +299,7 @@ and every merge collision, and where the two disagree about those, the fork's fi
 Newest first. Entries above the line "Before the fork had releases" are written by `arf-forks` at each release.
 
 <!-- arf:changelog -->
+- **4.24.2-arf-6** (2027-01-02): upstream 4.24.2; 9 patches, every name follows the distribution's, arf-arch: the settings schema is org.arf-arch.look
 - **4.24.2-arf-5** (2027-01-02): upstream 4.24.2; 9 patches, six more patches, for the distribution's haze look: its style sheet is loaded; ON and OFF on a switch; a bar coloured by its value; a label in the gap of an outline; a headline that shrinks to its line; a spaced line that fits is not broken or cut
 - **4.24.2-arf-4** (2026-12-31): upstream 4.24.2; 3 patches, a third patch: a single tab in a title row moves the window; the look's clock header of 30 December
 - **4.24.2-arf-3** (2026-12-28): upstream 4.24.2; 2 patches

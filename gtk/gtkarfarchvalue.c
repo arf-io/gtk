@@ -1,4 +1,4 @@
-/* arch-mac: a bar's colour is its value.
+/* arf-arch: a bar's colour is its value.
  *
  * Where the custom property --arf-value-colours is 1 on a GtkScale,
  * GtkProgressBar or GtkLevelBar, its filled part carries one of the style classes
@@ -15,9 +15,9 @@
 
 #include "config.h"
 
-#include "gtkarchmacvalueprivate.h"
+#include "gtkarfarchvalueprivate.h"
 
-#include "gtkarchmacaccentprivate.h"
+#include "gtkarfarchaccentprivate.h"
 #include "gtksettings.h"
 #include "gtkwidgetprivate.h"
 
@@ -29,7 +29,7 @@
 
 typedef struct
 {
-  GtkArchMacValueApply apply;
+  GtkArfArchValueApply apply;
   gboolean asked;               /* by the sheet */
   gboolean still;
   double fraction;              /* the last one heard of */
@@ -48,11 +48,11 @@ static const char *const step_classes[STEPS] = {
 static GQuark
 value_quark (void)
 {
-  return g_quark_from_static_string ("gtk-arch-mac-value");
+  return g_quark_from_static_string ("gtk-arf-arch-value");
 }
 
 void
-gtk_arch_mac_value_set_class (GtkWidget *filled,
+gtk_arf_arch_value_set_class (GtkWidget *filled,
                               int        step)
 {
   int i;
@@ -123,18 +123,18 @@ value_free (gpointer data)
 }
 
 void
-gtk_arch_mac_value_css_changed (GtkWidget            *bar,
-                                GtkArchMacValueApply  apply)
+gtk_arf_arch_value_css_changed (GtkWidget            *bar,
+                                GtkArfArchValueApply  apply)
 {
   Value *value;
   gboolean asked, still;
 
-  if (!gtk_arch_mac_haze_possible ())
+  if (!gtk_arf_arch_haze_possible ())
     return;
 
   value = g_object_get_qdata (G_OBJECT (bar), value_quark ());
 
-  asked = gtk_arch_mac_style_property_is (bar, "--arf-value-colours", "1");
+  asked = gtk_arf_arch_style_property_is (bar, "--arf-value-colours", "1");
 
   if (value == NULL)
     {
@@ -149,7 +149,7 @@ gtk_arch_mac_value_css_changed (GtkWidget            *bar,
       g_signal_connect (bar, "notify::css-classes", G_CALLBACK (on_classes_changed), value);
     }
 
-  still = gtk_arch_mac_style_property_is (bar, "--arf-motion", "still");
+  still = gtk_arf_arch_style_property_is (bar, "--arf-motion", "still");
 
   if (asked == value->asked && still == value->still)
     return;
@@ -162,13 +162,13 @@ gtk_arch_mac_value_css_changed (GtkWidget            *bar,
 }
 
 gboolean
-gtk_arch_mac_value_concerns (GtkWidget *bar)
+gtk_arf_arch_value_concerns (GtkWidget *bar)
 {
   return g_object_get_qdata (G_OBJECT (bar), value_quark ()) != NULL;
 }
 
 int
-gtk_arch_mac_value_step (GtkWidget *bar,
+gtk_arf_arch_value_step (GtkWidget *bar,
                          double     fraction)
 {
   Value *value = g_object_get_qdata (G_OBJECT (bar), value_quark ());
