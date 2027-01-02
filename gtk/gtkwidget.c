@@ -28,6 +28,7 @@
 
 #include "gtkaccelgroupprivate.h"
 #include "gtkaccessibleprivate.h"
+#include "gtkarchmacoutlineprivate.h"
 #include "gtkactionobserverprivate.h"
 #include "gtkapplicationprivate.h"
 #include "gtkbuildable.h"
@@ -3042,6 +3043,8 @@ gtk_widget_unmap (GtkWidget *widget)
       gtk_widget_pop_verify_invariants (widget);
       g_object_unref (widget);
     }
+
+  gtk_arch_mac_outline_moved (widget);
 }
 
 typedef struct _GtkTickCallbackInfo GtkTickCallbackInfo;
@@ -4400,6 +4403,7 @@ gtk_widget_allocate (GtkWidget    *widget,
     gtk_widget_queue_draw (priv->parent);
 
 out:
+  gtk_arch_mac_outline_moved (widget);
   gtk_widget_pop_verify_invariants (widget);
 }
 
@@ -5306,6 +5310,8 @@ gtk_widget_real_css_changed (GtkWidget         *widget,
                              GtkCssStyleChange *change)
 {
   GtkWidgetPrivate *priv = gtk_widget_get_instance_private (widget);
+
+  gtk_arch_mac_outline_css_changed (widget);
 
   if (change)
     {
@@ -12215,7 +12221,7 @@ gtk_widget_create_render_node (GtkWidget   *widget,
     }
 
   gtk_css_style_snapshot_background (&boxes, snapshot);
-  gtk_css_style_snapshot_border (&boxes, snapshot);
+  gtk_arch_mac_outline_snapshot_border (widget, &boxes, snapshot);
 
   if (priv->overflow == GTK_OVERFLOW_HIDDEN)
     {
