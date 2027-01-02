@@ -52,10 +52,12 @@ upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under X
 | `gtk/gtkcssanimatedstyle.c` | `css`, `reftest` |
 | `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h` | no upstream test beyond what shows a window while the settings schema is absent |
 | `gtk/gtkwindowhandle.c` | `gtk`, `a11y`, `css`, `reftest` |
+| `gtk/gtkswitch.c`, `gtkrange.c`, `gtkprogressbar.c`, `gtklevelbar.c`, `gtkframe.c`, `gtkwidget.c`, `gtklabel.c` | `gtk`, `a11y`, `css`, `reftest`: they show these widgets as upstream draws them, since no test has the haze sheet; the checks of the haze in `arf/tests` |
+| `gtk/gtkarchmacvalue.c`, `gtkarchmacvalueprivate.h`, `gtkarchmacoutline.c`, `gtkarchmacoutlineprivate.h` | no upstream test; `arf/tests/test_value.py` and `test_legend.py` |
 | `gtk/gtkarchmactitletabs.c`, `gtkarchmactitletabsprivate.h` | no upstream test; `arf/tests/test_title_tabs.py` |
 | `gtk/meson.build` | the build |
 
-It ends with a summary: the results of the two checks of `arf/tests`, what was left out or did not pass,
+It ends with a summary: the results of the checks of `arf/tests`, what was left out or did not pass,
 then the counts per suite. The status is 0 only when the build succeeded and everything that was to
 run passed. A check or a case that was skipped or did not run fails the job, unless it is one of those named in `build.sh`. The logs are in
 `BUILD_DIR/build/meson-logs/`.
@@ -65,7 +67,9 @@ run passed. A check or a case that was skipped or did not run fails the job, unl
 The container's mutter has no `arf_titlebar_v1` and there is no `org.arch-mac.look` schema. So the
 tests show that the patched code builds and does not break GTK where those are absent. **They do not
 exercise the room in the title bar or the turning highlight**, and `test_distribution.py` only reads
-their source text. The distribution's own test suite runs them, from outside this fork.
+their source text. The distribution's own test suite runs them, from outside this fork. The checks of
+the haze (patches 4 to 9) do run the built library, with a settings schema and a small sheet of their
+own: they show what the patches do for a sheet, not that the distribution's sheet looks right.
 
 ## What it does not run
 

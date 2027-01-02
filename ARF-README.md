@@ -32,8 +32,8 @@ header of GTK changes, so programs built against upstream's GTK 4 run on this on
 
 ## The modifications
 
-Three patches, listed in the order in which they are applied. The *series* is these patches as commits
-on top of an upstream tag. Neither patch adds a test to upstream's suite; the distribution's checks
+Nine patches, listed in the order in which they are applied. The *series* is these patches as commits
+on top of an upstream tag. No patch adds a test to upstream's suite; the distribution's checks
 of them are in [`arf/tests/`](arf/tests/README.md).
 
 ### The shared row
@@ -122,6 +122,107 @@ type names `AdwTabBar` and `AdwTabBox` and asked for the properties `view` and `
   file and runs what it decides on stand-ins for libadwaita's widgets. The distribution's test suite
   drags real tabs.
 
+### The haze look
+
+The distribution has a look of its own, *haze*, chosen with the setting `style` of
+`org.arch-mac.look`. Its style sheet for GTK 4, `haze-gtk4.css`, belongs to the distribution's
+`arch-mac-look` package and not to this fork. Patches 4 to 9 are what that sheet cannot do by itself:
+one loads it, and five do for it what CSS has no words for. Each of the five acts only on a widget
+for which the sheet sets a custom property, so in a program without the sheet every widget is
+measured and drawn as upstream's GTK does it.
+
+**4. `window: Load the haze style sheet with org.arch-mac.look`**
+
+With `style` `haze`, every program loads `/usr/share/arch-mac-look/haze-gtk4.css` at settings
+priority, and with it a few custom properties on `:root` that change while the program runs:
+`--arf-h`, the hue of the clock the desktop shares; `--arf-c`, `--arf-glass`, `--arf-K`,
+`--arf-label-face`, `--arf-switch-words` and `--arf-motion`, from the settings; and
+`--arf-own-ground`, which is 0 while the file `$XDG_RUNTIME_DIR/arf/grounds` exists (the shell then
+draws the ground under a window) and 1 otherwise. The sheet computes its colours from them, so a step
+of the hue restyles the windows and parses nothing but these few lines. The timer and its rules are
+those of the turning highlight (patch 2): one timer for a display, and none without a window on
+screen, with the screen locked, in power saver, with reduced motion or with the look's motion `still`.
+The sheet goes in when the first window is realized, so windows take their size with it.
+
+Without the file, without the schema's keys, with another style or with `ARCH_MAC_NO_HAZE=1` nothing
+changes. `ARCH_MAC_HAZE_CSS` names another sheet. A sheet that is empty or has a parsing error is not
+loaded. A person's `GTK_THEME`, the setting `gtk-interface-contrast` `more` and a theme named
+`HighContrast` win over the haze, the two settings also while a program runs.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkarchmacaccent.c`, `gtk/gtkwindow.c`.
+- No test in upstream's suite. [`arf/tests/test_sheet.py`](arf/tests/README.md) asks the built
+  library whether the sheet is loaded, and `test_overrules.py` what wins over it.
+
+**5. `switch: Show ON and OFF where the sheet asks for them`**
+
+Where the custom property `--arf-switch-words` is `on-off` or `1-0`, a `GtkSwitch` gets two labels,
+shown instead of its two images, ON first (mirrored in right-to-left text). The slider lies under
+the chosen one, which has the style class `chosen`, and the switch has the class `arf-words`. The
+labels are made at the first need and taken away again with the property, so that without it the
+switch has upstream's three child nodes. Its role, states, keyboard, dragging and the difference
+between `active` and `state` are as upstream has them.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkswitch.c`, `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h`.
+- No test in upstream's suite. [`arf/tests/test_switch.py`](arf/tests/README.md).
+
+**6. `range, progressbar, levelbar: Colour a bar by its value`**
+
+Where `--arf-value-colours` is 1 on a `GtkScale`, `GtkProgressBar` or `GtkLevelBar`, the filled part
+carries one of the style classes `arf-v0` to `arf-v13` for where the value lies between the least
+and the most, the other way round on a bar with the class `arf-reversed`. A pulsing bar has none. A
+change walks through the classes between, one at a time, at the pace that takes half a second from
+end to end, so the colour passes through every colour on the way; a frame is asked for only during
+such a walk. The class jumps where the bar is not on
+screen, where animations are off and where `--arf-motion` is `still`.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkarchmacvalue.c` and `gtkarchmacvalueprivate.h`, `gtk/gtkrange.c`,
+  `gtk/gtkprogressbar.c`, `gtk/gtklevelbar.c`, `gtk/meson.build`.
+- No test in upstream's suite. [`arf/tests/test_value.py`](arf/tests/README.md).
+
+**7. `widget, frame: A label in the gap of an outline`**
+
+A widget with `--arf-legend: 1` that lies over the top line of a widget with `--arf-fieldset: 1` in
+the same window leaves a gap in that widget's border, as wide as its words and 7px to each side. The
+background is not cut. The label of a `GtkFrame` that is such a legend is centred on the frame's top
+line and takes no height of its own; the sheet gives the frame the margin above and the padding
+below. The gap follows the label when it changes or goes, and a frame's own overflow setting comes
+back when its label stops being a legend.
+
+- Adds: no public symbol.
+- Areas: `gtk/gtkarchmacoutline.c` and `gtkarchmacoutlineprivate.h`, `gtk/gtkframe.c`,
+  `gtk/gtkwidget.c`, `gtk/meson.build`.
+- No test in upstream's suite. [`arf/tests/test_legend.py`](arf/tests/README.md).
+
+**8. `label: Shrink a headline to its line`**
+
+A `GtkLabel` whose style has `--arf-fit: 1` never wraps. It asks for the width of its line and takes
+less; given less, it is drawn smaller, its baseline and start staying where they are, down to 24px,
+and below that the line ends in an ellipsis. Its height stays that of the full size. A label that is
+selectable or has links is not shrunk, because the caret, the selection and the pointer are found in
+the layout at its own size: it stays one line and ends in an ellipsis.
+
+- Adds: no public symbol.
+- Area: `gtk/gtklabel.c`.
+- No test in upstream's suite. [`arf/tests/test_headline.py`](arf/tests/README.md).
+
+**9. `label: Do not break or ellipsize a line that fits`**
+
+With `letter-spacing` in its style, a label that is given its natural width was cut with an ellipsis
+where it may ellipsize, and broken in two where it may wrap: Pango leaves the letter spacing at the
+two ends of a line out of the width it reports and counts it when it ellipsizes or breaks. Such a
+label lays its lines out without a width and ellipsizes or wraps only when one of them really is
+wider than the label; measuring does the same as drawing. Only a text with a letter spacing
+attribute is looked at, and only in a program that can have the haze sheet. Every other label is
+given its width once, as upstream does it. The sheet spaces its headings and labels, which is how
+the fault showed.
+
+- Adds: no public symbol.
+- Area: `gtk/gtklabel.c`.
+- No test in upstream's suite. [`arf/tests/test_fits.py`](arf/tests/README.md).
+
 ## How this fork relates to the others
 
 - The distribution's **mutter fork**
@@ -134,7 +235,8 @@ type names `AdwTabBar` and `AdwTabBox` and asked for the properties `view` and `
 - The distribution's **gnome-shell fork**
   ([arf-io/gnome-shell](https://github.com/arf-io/gnome-shell)) lets the shell take the highlight
   colour from a caller; the caller reads the same clock.
-- The distribution's **`arch-mac-look` package** provides the settings schema `org.arch-mac.look` and
+- The distribution's **`arch-mac-look` package** provides the settings schema `org.arch-mac.look`,
+  the haze style sheet `haze-gtk4.css` that patches 4 to 9 serve, and
   the clock, the header `arch_mac_look_clock.h`. A build needs that header's directory on the
   compiler's include path (the package installs it in `/usr/share/arch-mac-look`).
 

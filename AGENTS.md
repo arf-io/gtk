@@ -90,7 +90,11 @@ Put back **all** of the patch's change to that file, including the parts that di
    means the same. Fix it in the commit of the patch concerned, not in a new commit at the end.
    Patch 1 also finds libadwaita's widgets by name (the types `AdwDialog`, `AdwFloatingSheet` and
    `AdwBottomSheet`, the style classes `dialog` and `sidebar-pane`), which no compiler checks. Patch 3
-   does so with `AdwTabBar`, `AdwTabBox` and the properties `view` and `n-pages`.
+   does so with `AdwTabBar`, `AdwTabBox` and the properties `view` and `n-pages`. Patches 4 to 9 and
+   the distribution's style sheet meet by names that no compiler checks either: the custom properties
+   `--arf-h`, `--arf-c`, `--arf-glass`, `--arf-K`, `--arf-label-face`, `--arf-switch-words`,
+   `--arf-motion`, `--arf-own-ground`, `--arf-value-colours`, `--arf-legend`, `--arf-fieldset` and
+   `--arf-fit`, and the style classes `arf-words`, `chosen`, `arf-v0` to `arf-v13` and `arf-reversed`.
 5. Keep one commit per patch, with its subject and author. Never squash patches together.
 6. A patch that upstream has taken is dropped, and the note says so.
 7. Series commits never touch owned files, nor `AGENTS.md` or `AGENTS-override.md` at the root,

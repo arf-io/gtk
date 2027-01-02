@@ -3,8 +3,8 @@
 Checks that Arf! Arch! kept of what its packages count on in this fork. The
 [build job](../ci/README.md) runs them on its copy of the source and lists each file with the count of
 what passed: `test_distribution.py` before it configures, `test_title_tabs.py` once the library is
-built. The [tests of what the fork adds for the haze](#tests-of-what-the-fork-adds-for-the-haze) are
-run by hand: the build job does not run them.
+built, and with it the [tests of what the fork adds for the haze](#tests-of-what-the-fork-adds-for-the-haze)
+(patches 4 to 9), under Xvfb.
 
 ## `test_distribution.py`: what the packages count on
 
