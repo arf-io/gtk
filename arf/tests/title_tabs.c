@@ -1,10 +1,10 @@
 /* Which places of a title row would move the window, asked of the patch's own file
- * (gtk/gtkarchmactitletabs.c, included here, so that its static functions can be called).
+ * (gtk/gtkarfarchtitletabs.c, included here, so that its static functions can be called).
  * The rows are plain widgets: the patch knows libadwaita's by their type names and asks them
  * through properties, so types of those names stand in for them. Run by test_title_tabs.py.
  */
 
-#include "gtkarchmactitletabs.c"
+#include "gtkarfarchtitletabs.c"
 
 /* AdwTabView: only its number of pages is asked for. */
 typedef struct { GObject parent; int n_pages; } AdwTabView;
@@ -175,7 +175,7 @@ main (void)
   plain = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   g_object_ref_sink (plain);
   before = capture_drags (plain);
-  gtk_arch_mac_title_tabs_attach (plain);
+  gtk_arf_arch_title_tabs_attach (plain);
   check ("attaching adds one drag gesture that acts before the widgets inside",
          before == 0 && capture_drags (plain) == 1);
 

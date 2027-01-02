@@ -1,5 +1,5 @@
 /* The hue clock of Arf! Arch! (docs/look-settings.md, section 5.2): C11, header only, no library.
- * The same numbers as arch_mac_look.py and clock.js.
+ * The same numbers as arf_arch_look.py and clock.js.
  *
  * The clock is integers of 64 bits only, so that a kernel module can use it: define AM_LOOK_NO_DOUBLE
  * there, which leaves out the one helper that reads a setting's number. (64-bit division: a 32-bit
@@ -7,8 +7,8 @@
  *
  * Use: fill a struct am_look, then am_look_hue(&look, monotonic_microseconds, this_boot_id) gives
  * thousandths of a degree, 0..359999. */
-#ifndef ARCH_MAC_LOOK_CLOCK_H
-#define ARCH_MAC_LOOK_CLOCK_H
+#ifndef ARF_ARCH_LOOK_CLOCK_H
+#define ARF_ARCH_LOOK_CLOCK_H
 
 #ifdef __KERNEL__
 #include <linux/types.h>

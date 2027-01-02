@@ -14,7 +14,7 @@ case = cases(CASES)
 Gtk = start(CASES[case][0])
 from gi.repository import Gdk, Gio  # noqa: E402
 
-look = Gio.Settings.new("org.arch-mac.look")
+look = Gio.Settings.new("org.arf-arch.look")
 # a program's own style that uses the named accent colour
 provider = Gtk.CssProvider()
 provider.load_from_string("label.accent { color: @accent_color; }")

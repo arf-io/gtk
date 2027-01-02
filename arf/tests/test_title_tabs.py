@@ -41,18 +41,18 @@ options.add_argument("--library", type=Path)
 options = options.parse_args()
 TREE = options.tree.resolve()
 
-for name in ("gtk/gtkarchmactitletabs.c", "gtk/gtkarchmactitletabsprivate.h", "gtk/gtkwindowhandle.c",
+for name in ("gtk/gtkarfarchtitletabs.c", "gtk/gtkarfarchtitletabsprivate.h", "gtk/gtkwindowhandle.c",
              "gtk/meson.build"):
     check(f"the tree has {name}", (TREE / name).is_file())
 if not all(results):
     finish()
 
-source = (TREE / "gtk/gtkarchmactitletabs.c").read_text()
+source = (TREE / "gtk/gtkarfarchtitletabs.c").read_text()
 handle = (TREE / "gtk/gtkwindowhandle.c").read_text()
 init = re.search(r"^gtk_window_handle_init \(.*?^\}", handle, re.M | re.S)
 check("GtkWindowHandle attaches the gesture to itself as it is made",
-      init and "gtk_arch_mac_title_tabs_attach (GTK_WIDGET (self));" in init[0])
-check("and the file is built into the library", "'gtkarchmactitletabs.c'" in (TREE / "gtk/meson.build").read_text())
+      init and "gtk_arf_arch_title_tabs_attach (GTK_WIDGET (self));" in init[0])
+check("and the file is built into the library", "'gtkarfarchtitletabs.c'" in (TREE / "gtk/meson.build").read_text())
 check("it does not use libadwaita", "#include <adwaita" not in source and not re.search(r"\badw_\w+ \(", source))
 
 
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix="arf-title-tabs.") as scratch:
     (scratch / "config.h").write_text("")
     # Copies: an include in quotes is looked for beside its file first, and the tree's headers are
     # not the installed GTK's. For the same reason the compiler is run from this folder.
-    for name in ("gtkarchmactitletabs.c", "gtkarchmactitletabsprivate.h"):
+    for name in ("gtkarfarchtitletabs.c", "gtkarfarchtitletabsprivate.h"):
         shutil.copy(TREE / "gtk" / name, scratch / name)
 
     def build(program):

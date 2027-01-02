@@ -22,8 +22,8 @@ the tests run, Xvfb and the session bus also use `/tmp`, and programs use shared
 what changed. No running desktop, seat or GPU is needed, and the desktop you are logged in to is
 left alone.
 
-The header `arch_mac_look_clock.h` comes from `arf/ci/include/`, which holds a copy of the
-distribution's file; `ARCH_MAC_LOOK_INCLUDE=DIR` takes it from `DIR` instead. Do not edit the copy.
+The header `arf_arch_look_clock.h` comes from `arf/ci/include/`, which holds a copy of the
+distribution's file; `ARF_ARCH_LOOK_INCLUDE=DIR` takes it from `DIR` instead. Do not edit the copy.
 
 ## How it is built
 
@@ -50,11 +50,11 @@ upstream's CI runs them: under `mutter --headless` (setup `wayland`) and under X
 | `gtk/gtkwindowcontrols.c` | `gtk` (`defaultvalue` and `objects-finalize` construct the widget), `a11y`, `css`, `reftest` |
 | `gtk/gtkwindow.c` | `gtk`, `a11y`, `css`, `reftest` |
 | `gtk/gtkcssanimatedstyle.c` | `css`, `reftest` |
-| `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h` | no upstream test beyond what shows a window while the settings schema is absent |
+| `gtk/gtkarfarchaccent.c`, `gtkarfarchaccentprivate.h` | no upstream test beyond what shows a window while the settings schema is absent |
 | `gtk/gtkwindowhandle.c` | `gtk`, `a11y`, `css`, `reftest` |
 | `gtk/gtkswitch.c`, `gtkrange.c`, `gtkprogressbar.c`, `gtklevelbar.c`, `gtkframe.c`, `gtkwidget.c`, `gtklabel.c` | `gtk`, `a11y`, `css`, `reftest`: they show these widgets as upstream draws them, since no test has the haze sheet; the checks of the haze in `arf/tests` |
-| `gtk/gtkarchmacvalue.c`, `gtkarchmacvalueprivate.h`, `gtkarchmacoutline.c`, `gtkarchmacoutlineprivate.h` | no upstream test; `arf/tests/test_value.py` and `test_legend.py` |
-| `gtk/gtkarchmactitletabs.c`, `gtkarchmactitletabsprivate.h` | no upstream test; `arf/tests/test_title_tabs.py` |
+| `gtk/gtkarfarchvalue.c`, `gtkarfarchvalueprivate.h`, `gtkarfarchoutline.c`, `gtkarfarchoutlineprivate.h` | no upstream test; `arf/tests/test_value.py` and `test_legend.py` |
+| `gtk/gtkarfarchtitletabs.c`, `gtkarfarchtitletabsprivate.h` | no upstream test; `arf/tests/test_title_tabs.py` |
 | `gtk/meson.build` | the build |
 
 It ends with a summary: the results of the checks of `arf/tests`, what was left out or did not pass,
@@ -64,7 +64,7 @@ run passed. A check or a case that was skipped or did not run fails the job, unl
 
 ## What a passing run does not say
 
-The container's mutter has no `arf_titlebar_v1` and there is no `org.arch-mac.look` schema. So the
+The container's mutter has no `arf_titlebar_v1` and there is no `org.arf-arch.look` schema. So the
 tests show that the patched code builds and does not break GTK where those are absent. **They do not
 exercise the room in the title bar or the turning highlight**, and `test_distribution.py` only reads
 their source text. The distribution's own test suite runs them, from outside this fork. The checks of

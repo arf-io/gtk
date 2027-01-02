@@ -1,7 +1,7 @@
 # Arch packages needed to build and test this fork's GTK; one per line.
 # `arf/ci/build.sh --deps` prints them. base-devel is assumed.
 
-# Build and run (from the depends and makedepends of the distribution's arch-mac-gtk4
+# Build and run (from the depends and makedepends of the distribution's arf-arch-gtk4
 # package, without what the options left out in build.sh need)
 at-spi2-core
 cairo

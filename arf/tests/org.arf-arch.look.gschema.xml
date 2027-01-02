@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- One look for the whole system: docs/look-settings.md, sections 5.1 and 5.2. -->
 <schemalist>
-  <schema id="org.arch-mac.look" path="/org/arch-mac/look/">
-    <child name="accent" schema="org.arch-mac.look.accent"/>
-    <child name="bar" schema="org.arch-mac.look.bar"/>
-    <child name="background" schema="org.arch-mac.look.background"/>
-    <child name="pointer" schema="org.arch-mac.look.pointer"/>
-    <child name="terminal" schema="org.arch-mac.look.terminal"/>
-    <child name="login" schema="org.arch-mac.look.login"/>
-    <child name="boot" schema="org.arch-mac.look.boot"/>
-    <child name="wallpaper" schema="org.arch-mac.look.wallpaper"/>
+  <schema id="org.arf-arch.look" path="/org/arf-arch/look/">
+    <child name="accent" schema="org.arf-arch.look.accent"/>
+    <child name="bar" schema="org.arf-arch.look.bar"/>
+    <child name="background" schema="org.arf-arch.look.background"/>
+    <child name="pointer" schema="org.arf-arch.look.pointer"/>
+    <child name="terminal" schema="org.arf-arch.look.terminal"/>
+    <child name="login" schema="org.arf-arch.look.login"/>
+    <child name="boot" schema="org.arf-arch.look.boot"/>
+    <child name="wallpaper" schema="org.arf-arch.look.wallpaper"/>
     <key name="start-hue" type="d">
       <range min="0" max="360"/>
       <default>215.0</default>
       <summary>Hue at turn 0, OKLCH degrees</summary>
     </key>
-    <!-- 0 is a fixed hue. A range cannot leave out 1..19: arch-mac-look refuses them and the clock reads them as 20. -->
+    <!-- 0 is a fixed hue. A range cannot leave out 1..19: arf-arch-look refuses them and the clock reads them as 20. -->
     <key name="turn-seconds" type="u">
       <range min="0" max="1800"/>
       <default>300</default>
@@ -56,7 +56,7 @@
       </choices>
       <default>'full'</default>
       <summary>What moves: nothing (still), the slow things (gentle), or everything (full)</summary>
-      <description>The system may lower it: reduced motion and a session without a graphics processor give still; power saver gives at most gentle. "arch-mac-look motion" says which holds now.</description>
+      <description>The system may lower it: reduced motion and a session without a graphics processor give still; power saver gives at most gentle. "arf-arch-look motion" says which holds now.</description>
     </key>
     <key name="see-through" type="d">
       <range min="0" max="1"/>
@@ -144,7 +144,7 @@
     </key>
     <key name="clock-anchor" type="(sxx)">
       <default>('', 0, 0)</default>
-      <summary>Boot id, monotonic microseconds and millionths of a turn; written by arch-mac-look</summary>
+      <summary>Boot id, monotonic microseconds and millionths of a turn; written by arf-arch-look</summary>
     </key>
     <key name="title-font" type="s">
       <default>'Bigshot One'</default>
@@ -185,7 +185,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.accent" path="/org/arch-mac/look/accent/">
+  <schema id="org.arf-arch.look.accent" path="/org/arf-arch/look/accent/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>1.0</default>
@@ -208,7 +208,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.bar" path="/org/arch-mac/look/bar/">
+  <schema id="org.arf-arch.look.bar" path="/org/arf-arch/look/bar/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>1.0</default>
@@ -294,7 +294,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.background" path="/org/arch-mac/look/background/">
+  <schema id="org.arf-arch.look.background" path="/org/arf-arch/look/background/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>0.0</default>
@@ -317,7 +317,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.pointer" path="/org/arch-mac/look/pointer/">
+  <schema id="org.arf-arch.look.pointer" path="/org/arf-arch/look/pointer/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>5.0</default>
@@ -340,7 +340,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.terminal" path="/org/arch-mac/look/terminal/">
+  <schema id="org.arf-arch.look.terminal" path="/org/arf-arch/look/terminal/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>1.0</default>
@@ -363,11 +363,11 @@
     </key>
     <key name="scene" type="s">
       <default>'none'</default>
-      <summary>Behind the terminal's text: none, shader, earth, or a scene's name (arch-mac-scene choose)</summary>
+      <summary>Behind the terminal's text: none, shader, earth, or a scene's name (arf-arch-scene choose)</summary>
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.login" path="/org/arch-mac/look/login/">
+  <schema id="org.arf-arch.look.login" path="/org/arf-arch/look/login/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>1.0</default>
@@ -390,7 +390,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.boot" path="/org/arch-mac/look/boot/">
+  <schema id="org.arf-arch.look.boot" path="/org/arf-arch/look/boot/">
     <key name="rate" type="d">
       <range min="0" max="40"/>
       <default>1.0</default>
@@ -413,7 +413,7 @@
     </key>
   </schema>
 
-  <schema id="org.arch-mac.look.wallpaper" path="/org/arch-mac/look/wallpaper/">
+  <schema id="org.arf-arch.look.wallpaper" path="/org/arf-arch/look/wallpaper/">
     <key name="pace" type="s">
       <choices>
         <choice value="even"/>

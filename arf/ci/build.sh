@@ -6,8 +6,8 @@
 #   arf/ci/build.sh [BUILD_DIR]   configure, compile and test
 #                                 (default BUILD_DIR: _arf-build in the checkout)
 #
-# The patch arch-mac needs arch_mac_look_clock.h: the copy in arf/ci/include is
-# used, or the one in the directory ARCH_MAC_LOOK_INCLUDE names.
+# The patch arf-arch needs arf_arch_look_clock.h: the copy in arf/ci/include is
+# used, or the one in the directory ARF_ARCH_LOOK_INCLUDE names.
 #
 # What the script writes goes into BUILD_DIR (while the tests run, Xvfb and the
 # session bus also use /tmp, and programs /dev/shm). The build does not use the
@@ -78,7 +78,7 @@ if [[ -e $out && ! -e $out/.arf-build ]] && [[ -n $(ls -A -- "$out") ]]; then
   echo "BUILD_DIR exists, is not empty and was not made by this script: $out" >&2
   exit 2
 fi
-include=$(realpath -- "${ARCH_MAC_LOOK_INCLUDE:-$root/arf/ci/include}")
+include=$(realpath -- "${ARF_ARCH_LOOK_INCLUDE:-$root/arf/ci/include}")
 mkdir -p "$out/home" "$out/tmp"
 touch "$out/.arf-build"
 echo '*' > "$out/.gitignore"
@@ -191,7 +191,7 @@ run_check "$check" "$src"
 checked=1
 
 echo '== Configuring'
-# The package (arch-mac-gtk4) builds with the X11, Wayland and Broadway backends;
+# The package (arf-arch-gtk4) builds with the X11, Wayland and Broadway backends;
 # so does this, and with Vulkan (the tests use Mesa's software driver). Left out
 # to save time and packages: media, printing, cloudproviders, sysprof, tracker,
 # colord, accesskit, introspection, documentation, man pages, demos and examples. No patched file has code that depends on one of them. The
@@ -243,7 +243,7 @@ if ! locale -a | grep -qix 'en_US\.utf-\?8'; then
 fi
 # The test session is private: nothing of the caller's desktop.
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS
-unset GDK_BACKEND GTK_THEME GSK_RENDERER G_MESSAGES_DEBUG ARCH_MAC_NO_ACCENT
+unset GDK_BACKEND GTK_THEME GSK_RENDERER G_MESSAGES_DEBUG ARF_ARCH_NO_ACCENT
 export NO_AT_BRIDGE=1
 
 # Patch 3, with the library that was just built.

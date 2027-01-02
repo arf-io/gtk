@@ -51,7 +51,7 @@ for name, active, direction, said in (("on", True, Gtk.TextDirection.LTR, "ON"),
           got == (["OFF", "ON"], [said], True, "switch"), got)
 from gi.repository import Gio  # noqa: E402
 
-look = Gio.Settings.new("org.arch-mac.look")
+look = Gio.Settings.new("org.arf-arch.look")
 switch = Gtk.Switch()
 show(switch)
 seen = []

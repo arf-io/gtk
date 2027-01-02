@@ -69,10 +69,10 @@ the protocol, or with no room asked, nothing changes.
 
 ### The turning highlight
 
-**2. `window: Turn the accent colour with org.arch-mac.look`**
+**2. `window: Turn the accent colour with org.arf-arch.look`**
 
 A *schema* is the declaration of a group of settings. When the setting `accent-mode` of the schema
-`org.arch-mac.look` is `look`, GTK adds one *style provider* (a source of CSS rules) for the display.
+`org.arf-arch.look` is `look`, GTK adds one *style provider* (a source of CSS rules) for the display.
 Its *priority* decides which source wins: themes are lowest, then settings, then a program's own CSS
 (application priority), then the person's `gtk.css`. The provider sits at settings priority and
 defines `accent_bg_color`, `accent_fg_color`,
@@ -86,14 +86,14 @@ while the screen is locked or blanked (as told by `org.gnome.ScreenSaver`). A st
 seconds, and at least 8 seconds on battery when `accent-on-battery` is `slow`. The colour is set once
 and held, with no timer, when power saver is on, animations are off, reduced motion is asked for, the
 settings freeze it on battery, or the hue does not move. A step restyles the windows once and starts
-no CSS transition; transitions already running go on. `ARCH_MAC_NO_ACCENT=1` switches it off for one
-program, and `G_MESSAGES_DEBUG=arch-mac-accent` makes it tell what it does.
+no CSS transition; transitions already running go on. `ARF_ARCH_NO_ACCENT=1` switches it off for one
+program, and `G_MESSAGES_DEBUG=arf-arch-accent` makes it tell what it does.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkarchmacaccent.c` and `gtkarchmacaccentprivate.h`, `gtk/gtkwindow.c`,
+- Areas: `gtk/gtkarfarchaccent.c` and `gtkarfarchaccentprivate.h`, `gtk/gtkwindow.c`,
   `gtk/gtkcssanimatedstyle.c`, `gtk/meson.build`.
-- Building it needs the header `arch_mac_look_clock.h`. The fork carries a copy for its own build job
-  at `arf/ci/include/arch_mac_look_clock.h` (added in a following commit, before the first release);
+- Building it needs the header `arf_arch_look_clock.h`. The fork carries a copy for its own build job
+  at `arf/ci/include/arf_arch_look_clock.h` (added in a following commit, before the first release);
   the distribution's file stays the truth, and a test there keeps the two equal.
 - No test in upstream's suite. [`arf/tests/test_distribution.py`](arf/tests/README.md) only reads
   that the source names the setting and the shared clock and is built into the library. The
@@ -116,7 +116,7 @@ for clicks and double clicks, nothing changes. libadwaita is not linked: its wid
 type names `AdwTabBar` and `AdwTabBox` and asked for the properties `view` and `n-pages`.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkarchmactitletabs.c` and `gtkarchmactitletabsprivate.h`, `gtk/gtkwindowhandle.c`,
+- Areas: `gtk/gtkarfarchtitletabs.c` and `gtkarfarchtitletabsprivate.h`, `gtk/gtkwindowhandle.c`,
   `gtk/meson.build`.
 - No test in upstream's suite. [`arf/tests/test_title_tabs.py`](arf/tests/README.md) compiles the
   file and runs what it decides on stand-ins for libadwaita's widgets. The distribution's test suite
@@ -125,15 +125,15 @@ type names `AdwTabBar` and `AdwTabBox` and asked for the properties `view` and `
 ### The haze look
 
 The distribution has a look of its own, *haze*, chosen with the setting `style` of
-`org.arch-mac.look`. Its style sheet for GTK 4, `haze-gtk4.css`, belongs to the distribution's
-`arch-mac-look` package and not to this fork. Patches 4 to 9 are what that sheet cannot do by itself:
+`org.arf-arch.look`. Its style sheet for GTK 4, `haze-gtk4.css`, belongs to the distribution's
+`arf-arch-look` package and not to this fork. Patches 4 to 9 are what that sheet cannot do by itself:
 one loads it, and five do for it what CSS has no words for. Each of the five acts only on a widget
 for which the sheet sets a custom property, so in a program without the sheet every widget is
 measured and drawn as upstream's GTK does it.
 
-**4. `window: Load the haze style sheet with org.arch-mac.look`**
+**4. `window: Load the haze style sheet with org.arf-arch.look`**
 
-With `style` `haze`, every program loads `/usr/share/arch-mac-look/haze-gtk4.css` at settings
+With `style` `haze`, every program loads `/usr/share/arf-arch-look/haze-gtk4.css` at settings
 priority, and with it a few custom properties on `:root` that change while the program runs:
 `--arf-h`, the hue of the clock the desktop shares; `--arf-c`, `--arf-glass`, `--arf-K`,
 `--arf-label-face`, `--arf-switch-words` and `--arf-motion`, from the settings; and
@@ -144,13 +144,13 @@ those of the turning highlight (patch 2): one timer for a display, and none with
 screen, with the screen locked, in power saver, with reduced motion or with the look's motion `still`.
 The sheet goes in when the first window is realized, so windows take their size with it.
 
-Without the file, without the schema's keys, with another style or with `ARCH_MAC_NO_HAZE=1` nothing
-changes. `ARCH_MAC_HAZE_CSS` names another sheet. A sheet that is empty or has a parsing error is not
+Without the file, without the schema's keys, with another style or with `ARF_ARCH_NO_HAZE=1` nothing
+changes. `ARF_ARCH_HAZE_CSS` names another sheet. A sheet that is empty or has a parsing error is not
 loaded. A person's `GTK_THEME`, the setting `gtk-interface-contrast` `more` and a theme named
 `HighContrast` win over the haze, the two settings also while a program runs.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkarchmacaccent.c`, `gtk/gtkwindow.c`.
+- Areas: `gtk/gtkarfarchaccent.c`, `gtk/gtkwindow.c`.
 - No test in upstream's suite. [`arf/tests/test_sheet.py`](arf/tests/README.md) asks the built
   library whether the sheet is loaded, and `test_overrules.py` what wins over it.
 
@@ -164,7 +164,7 @@ switch has upstream's three child nodes. Its role, states, keyboard, dragging an
 between `active` and `state` are as upstream has them.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkswitch.c`, `gtk/gtkarchmacaccent.c`, `gtkarchmacaccentprivate.h`.
+- Areas: `gtk/gtkswitch.c`, `gtk/gtkarfarchaccent.c`, `gtkarfarchaccentprivate.h`.
 - No test in upstream's suite. [`arf/tests/test_switch.py`](arf/tests/README.md).
 
 **6. `range, progressbar, levelbar: Colour a bar by its value`**
@@ -178,7 +178,7 @@ such a walk. The class jumps where the bar is not on
 screen, where animations are off and where `--arf-motion` is `still`.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkarchmacvalue.c` and `gtkarchmacvalueprivate.h`, `gtk/gtkrange.c`,
+- Areas: `gtk/gtkarfarchvalue.c` and `gtkarfarchvalueprivate.h`, `gtk/gtkrange.c`,
   `gtk/gtkprogressbar.c`, `gtk/gtklevelbar.c`, `gtk/meson.build`.
 - No test in upstream's suite. [`arf/tests/test_value.py`](arf/tests/README.md).
 
@@ -192,7 +192,7 @@ below. The gap follows the label when it changes or goes, and a frame's own over
 back when its label stops being a legend.
 
 - Adds: no public symbol.
-- Areas: `gtk/gtkarchmacoutline.c` and `gtkarchmacoutlineprivate.h`, `gtk/gtkframe.c`,
+- Areas: `gtk/gtkarfarchoutline.c` and `gtkarfarchoutlineprivate.h`, `gtk/gtkframe.c`,
   `gtk/gtkwidget.c`, `gtk/meson.build`.
 - No test in upstream's suite. [`arf/tests/test_legend.py`](arf/tests/README.md).
 
@@ -235,10 +235,10 @@ the fault showed.
 - The distribution's **gnome-shell fork**
   ([arf-io/gnome-shell](https://github.com/arf-io/gnome-shell)) lets the shell take the highlight
   colour from a caller; the caller reads the same clock.
-- The distribution's **`arch-mac-look` package** provides the settings schema `org.arch-mac.look`,
+- The distribution's **`arf-arch-look` package** provides the settings schema `org.arf-arch.look`,
   the haze style sheet `haze-gtk4.css` that patches 4 to 9 serve, and
-  the clock, the header `arch_mac_look_clock.h`. A build needs that header's directory on the
-  compiler's include path (the package installs it in `/usr/share/arch-mac-look`).
+  the clock, the header `arf_arch_look_clock.h`. A build needs that header's directory on the
+  compiler's include path (the package installs it in `/usr/share/arf-arch-look`).
 
 In packages, the package version is the upstream version and the package release is the fork's build
 number. The package also has an epoch, 1, as Arch's gtk4 package does; tags do not carry it.

@@ -10,10 +10,10 @@ built, and with it the [tests of what the fork adds for the haze](#tests-of-what
 
 | check | what it protects in the distribution |
 | ----- | ------------------------------------ |
-| the tree has `gtk/gtkwindowcontrols.c`, `gtk/gtkarchmacaccent.c`, `gtk/meson.build`, `meson.build` | the files the other checks read are there |
+| the tree has `gtk/gtkwindowcontrols.c`, `gtk/gtkarfarchaccent.c`, `gtk/meson.build`, `meson.build` | the files the other checks read are there |
 | the room style is the one the distribution measures | the style of a window that shares the shell bar's row (patch 1), read out of `load_room_style()`, is the text of `fixtures/compact_bars_room.css`; the distribution measures the height of header bars with a copy of it |
-| the turning highlight follows `org.arch-mac.look`, on the shared clock | the accent colour is turned by the distribution's look setting and by the clock the whole desktop shares (patch 2) |
-| and is built into the library | `gtk/meson.build` lists `gtkarchmacaccent.c` (patch 2) |
+| the turning highlight follows `org.arf-arch.look`, on the shared clock | the accent colour is turned by the distribution's look setting and by the clock the whole desktop shares (patch 2) |
+| and is built into the library | `gtk/meson.build` lists `gtkarfarchaccent.c` (patch 2) |
 | no `meson.build` names the fork's own files or installs a whole source folder | the distribution's GTK package has nothing of `ARF-README.md`, the agents file, `arf/` or `.github/` |
 
 A change of the room style that is meant changes `fixtures/compact_bars_room.css` with it, and the
@@ -65,4 +65,4 @@ broken or cut, and a line without letter spacing is not laid out a second time).
 Each needs a display (Wayland or X11; `mutter --headless` or Xvfb will do), python-gobject and
 `glib-compile-schemas`. Without one of them, or without LIBDIR, it says `NOT RUN` and ends with status
 0; `arf/ci/build.sh` runs them all under Xvfb and counts that as a failure. It keeps its own settings in memory and its own sheet, so it needs nothing of the distribution and
-changes nothing. `org.arch-mac.look.gschema.xml` is a copy of the distribution's file; do not edit it.
+changes nothing. `org.arf-arch.look.gschema.xml` is a copy of the distribution's file; do not edit it.

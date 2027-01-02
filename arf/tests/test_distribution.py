@@ -44,10 +44,10 @@ css = "" if not block else "".join(
 copy = Path(__file__).resolve().parent / "fixtures/compact_bars_room.css"
 check("the room style is the one the distribution measures", copy.is_file() and css == copy.read_text(),
       (css[:200], copy.read_text()[:200] if copy.is_file() else "no fixture"))
-accent = need("gtk/gtkarchmacaccent.c").read_text()
-check("the turning highlight follows org.arch-mac.look, on the shared clock",
-      "org.arch-mac.look" in accent and '#include "arch_mac_look_clock.h"' in accent)
-check("and is built into the library", "'gtkarchmacaccent.c'" in need("gtk/meson.build").read_text())
+accent = need("gtk/gtkarfarchaccent.c").read_text()
+check("the turning highlight follows org.arf-arch.look, on the shared clock",
+      "org.arf-arch.look" in accent and '#include "arf_arch_look_clock.h"' in accent)
+check("and is built into the library", "'gtkarfarchaccent.c'" in need("gtk/meson.build").read_text())
 # the fork's own files (ARF-README.md, AGENTS*.md, arf/, .github/) are no part of what the build installs
 OWN = re.compile(r"""ARF-README|AGENTS|\.github|['"/]arf['"/]""")
 WHOLE = re.compile(r"""install_subdir\s*\(\s*(['"]\.{1,2}/?['"]|meson\.(project_)?source_root)""")

@@ -28,7 +28,7 @@ def start(sheet, **settings):
         from gi.repository import Gio
 
         if os.environ.get("ARF_HAZE_SCHEMA") != "none":
-            look = Gio.Settings.new("org.arch-mac.look")
+            look = Gio.Settings.new("org.arf-arch.look")
             for key, value in {"style": "haze", **settings}.items():
                 look.set_value(key.replace("_", "-"), _variant(look, key.replace("_", "-"), value))
         from gi.repository import Gtk
@@ -44,7 +44,7 @@ def start(sheet, **settings):
 
 def child(sheet, more=None, case="", capture=False):
     """Run this test once more as a child that has `sheet`, with `more` over its environment.
-    ARF_HAZE_SCHEMA=none in it: a child with no org.arch-mac.look at all."""
+    ARF_HAZE_SCHEMA=none in it: a child with no org.arf-arch.look at all."""
     if len(sys.argv) < 2 or not (Path(sys.argv[1]) / "libgtk-4.so.1").exists():
         not_run("no directory with the built libgtk-4.so.1 was named")
     if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
@@ -54,14 +54,14 @@ def child(sheet, more=None, case="", capture=False):
     with tempfile.TemporaryDirectory(prefix="arf-haze.") as tmp:
         work = Path(tmp)
         if (more or {}).get("ARF_HAZE_SCHEMA") != "none":
-            shutil.copy(HERE / "org.arch-mac.look.gschema.xml", work)
+            shutil.copy(HERE / "org.arf-arch.look.gschema.xml", work)
             subprocess.run(["glib-compile-schemas", str(work)], check=True)
         (work / "sheet.css").write_text(sheet)
         env = dict(os.environ, ARF_HAZE_CHILD="1", GSETTINGS_SCHEMA_DIR=str(work),
-                   GSETTINGS_BACKEND="memory", ARCH_MAC_HAZE_CSS=str(work / "sheet.css"),
+                   GSETTINGS_BACKEND="memory", ARF_ARCH_HAZE_CSS=str(work / "sheet.css"),
                    XDG_CONFIG_HOME=str(work), XDG_RUNTIME_DIR=os.environ.get("XDG_RUNTIME_DIR", tmp),
                    LD_LIBRARY_PATH=str(Path(sys.argv[1]).resolve()))
-        env.pop("ARCH_MAC_NO_HAZE", None)
+        env.pop("ARF_ARCH_NO_HAZE", None)
         env.pop("GTK_THEME", None)
         env.update(more or {}, ARF_HAZE_CASE=case)
         return subprocess.run([sys.executable, "-B", sys.argv[0], sys.argv[1]], env=env, timeout=300,
